@@ -218,7 +218,7 @@ sudo nmcli connection up br0
 
 `enp7s0f1`（CPU port 10）には IP address を設定せず、DHCP client も動かしません。
 `enp7s0f1` 用の既存 profile がある場合は、`ipv4.method disabled ipv6.method ignore connection.autoconnect no`
-に設定します（後の dual uplink rollback でこの profile が有効化されるため、DHCP client を残さないようにします）。
+に設定します（後の dual uplink rollback でこの profile が `connection.autoconnect yes` に戻されて有効化されるため、DHCP client を残さないようにします）。
 
 #### 3.3 起動時初期化と DHCP
 
@@ -344,7 +344,8 @@ check に失敗した場合は full-mesh を保ったまま Port 10 だけを fo
 Port 9 の経路を残します。
 
 異常時に full-mesh を保ったまま Port 9 単独の基本構成（`br0 -> enp7s0f0`）へ戻す
-rollback は順序が重要です（永続化する場合は `ce100s-dual-uplink.service` も disable します）。
+rollback は順序が重要です（永続化する場合は `ce100s-dual-uplink.service` も disable し、DHCP を使う場合は
+3.3 節の基本構成用 unit に戻します）。
 
 ```sh
 sudo /usr/local/sbin/ce100s-dual-uplink-boot safe

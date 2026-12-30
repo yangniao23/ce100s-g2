@@ -863,7 +863,7 @@ ping -c 5 -W 1 -I br0 192.168.100.2
 
 このboot以降、`enp6s0`のlink up記録は一度もありません。約0.13秒間隔の連続実行なので単一commandには絞れませんが、volatile値をfactory defaultに戻した直後にNVRAMへ保存している点と、AC断でも異常経路が残る点は整合します。とくに`0x0b`のNVRAM保存はマニュアル記載の書き込み上限が10,000回です。意味の確定していないcommand、総当たり、NVRAMへの反復保存はやるべきではありませんでした。
 
-なお、前日の2026-05-28の初回CPLD総当たり後には一度復旧しており、2026-05-29 05:17のbootでは1G/fullでlink upしていました。以前の調査メモには「AC電源断で復旧した」と書かれていましたが、journalの時系列と突き合わせると、2026-05-28のAC復帰直後はlink downのままで、その後の全command zero走査中に偶然復旧し、翌2026-05-29 05:55:34の2回目の全command zero走査で再び落ちて以降戻らなくなっていました。メモの記述をそのまま前提にすると、間違った再現手順を作ることになります。
+なお、前日の2026-05-28の初回CPLD総当たり後には一度復旧しており、2026-05-29 05:17のbootでは1G/fullでlink upしていました。以前の調査メモには「AC電源断で復旧した」と書かれていましたが、journalの時系列と突き合わせると、2026-05-28のAC復帰直後はlink downのままで、その後の全command zero走査中に復旧し、翌2026-05-29 05:55:34の全command zero走査の直後から再びlink downして以降戻らなくなっていました。メモの記述をそのまま前提にすると、間違った再現手順を作ることになります。
 
 ### 2. 間接SMIの式とBUSY待ちを省略しない
 
@@ -945,7 +945,7 @@ subnet 192.168.100.0 netmask 255.255.255.0 {
 ```
 
 :::message alert
-同梱の`systemd/ce100s-dhcpd.service`は後述のdual uplink連鎖用で、`Requires=ce100s-dual-uplink.service`、`PartOf=ce100s-dual-uplink.service`（systemdのPartOf=。依存元のstop/restartに追随して自身も止まる）、`After=ce100s-dual-uplink.service`を含みます。`bond0`を作らない基本構成（`br0 -> enp7s0f0`）ではそのままenableしないでください。`Requires=`により`ce100s-dual-uplink.service`が先に走り、`bond0`が無い基本構成ではその前提チェック（preflightや最大30秒のLinux topology待機）が失敗するため、`ce100s-dhcpd.service`自体が依存エラーで起動しません（bootstrap通過後に後段のcheckで失敗した場合は、異常時の安全停止処理でPort 10をforwarding停止にして止まります）。
+同梱の`systemd/ce100s-dhcpd.service`は後述のdual uplink連鎖用で、`Requires=ce100s-dual-uplink.service`、`PartOf=ce100s-dual-uplink.service`（systemdのPartOf=。依存元のstop/restartに追随して自身も止まる）、`After=ce100s-dual-uplink.service`を含みます。`bond0`を作らない基本構成（`br0 -> enp7s0f0`）ではそのままenableしないでください。`Requires=`先の`ce100s-dual-uplink.service`を配置していなければ依存先が見つからず、配置していても`bond0`が無いためその前提チェック（preflightや最大30秒のLinux topology待機）が失敗するので、どちらの場合も`ce100s-dhcpd.service`自体が依存エラーで起動しません。
 :::
 
 基本構成では、dual-uplinkへの依存を外した次のunitを`/etc/systemd/system/ce100s-dhcpd.service`として配置します（同梱unitを置き換える形になります）。
@@ -1053,7 +1053,7 @@ CModeをいきなり変更せず、次の6手順で進めます。
 5. forceを解除し、MDIO StatusとLinux carrierを待つ
 6. readback後にPort 10のforwardingを再開
 
-この順序は、upstream `mv88e6xxx_port_setup_mac()`が速度・duplex・Pauseやinterface modeを変える前にlinkをforce downする流れに合わせたものです。途中で失敗した場合は、保存したCMode、MAC Control、Port Controlへ自動rollbackします。Port 9はこのtransactionの対象外で、書き込みの前後でPort 9の値が変わっていないことを検証します。Port 10だけを厳しく扱うのは、Port 9が稼働中の本線であり、CModeやMACを触ると既存の通信を落とすおそれがあるからです。またfull-meshのままPort 10のlinkだけを先に上げると、floodしたbroadcastが両方のCPU portへ届くため、Linux側のbondが完成する前にL2が二重化します。そのため、Linux側を先に組み、switch側はPort 10をdisabledのまま段階的に設定します。Port Controlが既にforwardingでも、L1設定を変えている間は一時的にdisabledにして余計なframeを通さないようにしています。
+この順序は、upstream `mv88e6xxx_port_setup_mac()`が速度・duplex・Pauseやinterface modeを変える前にlinkをforce downする流れに合わせたものです。途中で失敗した場合は、保存したCMode、MAC Control、Port Controlへ自動rollbackします。Port 9はこのtransactionの対象外で、書き込みの前後でPort 9の値が変わっていないことを検証します。Port 10だけを厳しく扱うのは、Port 9が稼働中の本線であり、CModeやMACを触ると既存の通信を落とすおそれがあるからです。またfull-meshのままPort 10のlinkだけを先に上げると、floodしたbroadcastが両方のCPU portへ届くため、Linux側のbondが完成する前にL2が二重化します。そのため、Port 10を共有L2でforwardingにするのはLinux側のbondを組んだ後とし、それまでswitch側ではPort 10をdisabledにするか、後述の初回移行手順のように外部port 1つとだけ組ませた隔離layoutに置いて、段階的に設定します。Port Controlが既にforwardingでも、L1設定を変えている間は一時的にdisabledにして余計なframeを通さないようにしています。
 
 Port 9/10を同じL2へ参加させるため、switch側のFID 0 mapも確認しました。ここでいうmapは、port register `0x06`（Port Based VLAN Map）の下位11 bitで、そのportからどのportへframeを出せるかを表すbitmaskです。FIDは用語表のとおり共有するMAC学習database（ATU/FDB）を表す番号で、下位4 bitが`0x06`のbit 12〜15、上位8 bitがport register `0x05`（Port Control 1）の下位8 bitに入っています。FIDが全port 0なら、全portが同じMAC学習databaseを共有します。
 
@@ -1104,7 +1104,7 @@ sudo nmcli connection add type ethernet ifname enp7s0f1 con-name enp7s0f1 \
 
 ### 実行手順
 
-まず、dual uplink用のスクリプト2本とsystemd unitを配置します（DHCPを使う場合で、前半の基本構成用unitを置いていたときは、同梱のdual uplink連鎖用`systemd/ce100s-dhcpd.service`で上書きします）。
+まず、dual uplink用のスクリプト2本とsystemd unitを配置します。
 
 ```sh
 sh -n ce100s_dual_uplink_nm.sh
@@ -1152,9 +1152,13 @@ sudo /usr/local/sbin/ce100s-dual-uplink-boot check
 
 `CE100S_PORT10_USER_PORT`は、Port 10と対になる外部switch portを0〜8から1つ明示する環境変数です。隔離modeでは「Port 10と組にして隔離する外部port」、shared bootstrap / checkでは「forwarding状態を事前確認する外部port」、後述の`port10-shared-restore`では「隔離layoutへ戻す対象の外部port」として使われ、未指定や範囲外だとスクリプトが拒否します。この個体では、ケーブルを差し替えた時点で外部linkが上がっていたのがswitch port 4だけだったため4を指定しました（`CE100S_PORT10_ALLOW_ACTIVE_USER_PORT=1`は、その外部portが既にlink up中でも一時的な隔離移行を許可する指定です）。実際に使う環境では、対向機器がつながっている外部port番号に合わせてください。同梱の`systemd/ce100s-dual-uplink.service`にも`Environment=CE100S_PORT10_USER_PORT=4`が入っているため、別portを使う場合はunit側も合わせて変更します。
 
-`ce100s-dual-uplink-boot check`は、NetworkManager側の`br0 -> bond0 -> enp7s0f0/enp7s0f1`、`bond0`のmodeと`all_slaves_active=0`、両slaveのMII status、switch側の全11 port full-mesh / FID 0、Port 10の1G/fullとforwarding、Port 9の不変をread-onlyで確認します。確認できたら起動時serviceを有効化します。
+`ce100s-dual-uplink-boot check`は、NetworkManager側の`br0 -> bond0 -> enp7s0f0/enp7s0f1`、`bond0`のmodeと`all_slaves_active=0`、両slaveのMII status、switch側の全11 port full-mesh / FID 0、Port 10の1G/fullとforwarding、Port 9の不変をread-onlyで確認します。確認できたら起動時serviceを有効化します。DHCPを使っていて前半の基本構成用`ce100s-dhcpd.service`を置いていた場合は、先に同梱のdual uplink連鎖用`systemd/ce100s-dhcpd.service`で置き換えて`daemon-reload`します（下の`install`と`daemon-reload`はその場合だけ実行します）。
 
 ```sh
+sudo install -o root -g root -m 0644 \
+    systemd/ce100s-dhcpd.service \
+    /etc/systemd/system/ce100s-dhcpd.service
+sudo systemctl daemon-reload
 sudo systemctl enable --now ce100s-dual-uplink.service
 ```
 
@@ -1229,7 +1233,7 @@ sudo /usr/local/sbin/ce100s-dual-uplink-boot safe
 sudo /usr/local/sbin/ce100s-dual-uplink-nm rollback
 ```
 
-1つめがfull-meshを維持したままのPort 10 forwarding停止（`0x007c`）、2つめがNetworkManager側のbond解除と`br0 -> enp7s0f0`への復帰（`enp7s0f1`はstandalone・IPなしへ復帰）です。先にswitch側でPort 10を止めてからLinux側のbondを解体するためループせず、外部port 0〜8がすべてPort 9へ通るfull-meshの基本構成に戻ります。そのあと、`br0 -> enp7s0f0`、Port 9の1G/full、full-mesh map、`enp5s0`のaddressと既定経路、管理gatewayの疎通を確認します。
+1つめがfull-meshを維持したままのPort 10 forwarding停止（`0x007c`）、2つめがNetworkManager側のbond解除と`br0 -> enp7s0f0`への復帰（`enp7s0f1`はstandalone・IPなしへ復帰）です。`rollback`は元の`br0-slave`と`enp7s0f1`の2 profileを`connection.autoconnect yes`にして有効化するため、`enp7s0f1`のprofileは前半で作ったIP無効の設定になっている必要があります。先にswitch側でPort 10を止めてからLinux側のbondを解体するためループせず、外部port 0〜8がすべてPort 9へ通るfull-meshの基本構成に戻ります。そのあと、`br0 -> enp7s0f0`、Port 9の1G/full、full-mesh map、`enp5s0`のaddressと既定経路、管理gatewayの疎通を確認します。
 
 なお、`ce100s-switch-init`には`port10-shared-restore`もありますが、これはfull-meshへ戻すcommandではなく、開発時の前段階だった「指定外部portとPort 10の隔離layout（`isolated-forwarding`）」へ戻すcommandです。これだけを叩くと`CE100S_PORT10_USER_PORT`（例ではport 4）がPort 9側から切り離されるため、通常の基本構成への切り戻しでは上の2行で止めます。Port 10のL1設定までcold相当（2500BASE-X・link down）へ戻した上で全port full-mesh・forwardingに復帰させたい場合は、上の2行に続けて以下を順に実行します。
 
@@ -1240,7 +1244,7 @@ sudo CE100S_PORT10_USER_PORT=4 /usr/local/sbin/ce100s-switch-init port10-restore
 sudo CE100S_PORT10_USER_PORT=4 /usr/local/sbin/ce100s-switch-init port10-isolate-restore
 ```
 
-再度dual uplinkへ戻す場合は、いきなり`enp7s0f1`を`br0`へ直接追加せず、上の2行で止めた状態からなら`ce100s-dual-uplink-nm apply` → `port10-shared-bootstrap` → `ce100s-dual-uplink-boot check` → ARP確認の順（L1までcold相当へ戻した場合は「実行手順」節の順）で進めます。
+再度dual uplinkへ戻す場合は、いきなり`enp7s0f1`を`br0`へ直接追加せず、上の2行で止めた状態からなら`ce100s-dual-uplink-nm apply` → `port10-shared-bootstrap` → `ce100s-dual-uplink-boot check` → ARP確認の順（L1までcold相当へ戻した場合は「実行手順」節の順）で進めます。rollbackを永続化するために`ce100s-dual-uplink.service`をdisableし、DHCP unitを基本構成用に戻していた場合は、「実行手順」節の最後と同じくunitの置き換えとserviceの有効化もやり直します。
 
 ### dual uplinkのまとめ
 
