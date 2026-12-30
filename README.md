@@ -91,6 +91,7 @@ dual uplink 構成では、`br0` の下に active-backup の `bond0` を置き�
 ```text
 ce100s-g2-public/
 ├── README.md                                   この文書
+├── REVIEW.md                                   継続レビューの運用ルール
 ├── docs/
 │   └── CE100S_G2_ZENN_ARTICLE.md              記事（旧本編・続編を統合）
 ├── ce100s_switch_init.sh                      88E6190 の起動時初期化・check・Port 10 操作
@@ -216,7 +217,8 @@ sudo nmcli connection up br0
 ```
 
 `enp7s0f1`（CPU port 10）には IP address を設定せず、DHCP client も動かしません。
-`enp7s0f1` 用の既存 profile がある場合は `connection.autoconnect no` にします。
+`enp7s0f1` 用の既存 profile がある場合は、`ipv4.method disabled ipv6.method ignore connection.autoconnect no`
+に設定します（後の dual uplink rollback でこの profile が有効化されるため、DHCP client を残さないようにします）。
 
 #### 3.3 起動時初期化と DHCP
 
@@ -297,6 +299,26 @@ sudo nmcli connection add type ethernet ifname enp7s0f1 con-name enp7s0f1 \
     ipv4.method disabled ipv6.method ignore connection.autoconnect no
 ```
 
+初回移行時に Port 10 がまだ cold 状態（2500BASE-X・link down）の場合は、
+`ce100s-dual-uplink-nm apply`（両 slave の `MII Status: up` を 10 秒待つ）の前に、
+隔離 mode 経由で Port 10 の L1 を 1000BASE-X 1G/full に上げ、full-mesh かつ Port 10
+forwarding 停止（`0x007c`）の状態を作っておきます（使用する外部 port は例では switch port 4。
+なお `port10-*` 系 mode は対象個体の実測値である Port 9 `0x0e09`/`0x20ce`/`0x007f` と、
+Port 10・対象外部 port の Port Control の state 以外 `0x007c` を preflight で確認します）。
+
+```sh
+sudo CE100S_PORT10_USER_PORT=4 CE100S_PORT10_ALLOW_ACTIVE_USER_PORT=1 \
+    /usr/local/sbin/ce100s-switch-init port10-isolate-apply
+sudo CE100S_PORT10_USER_PORT=4 \
+    /usr/local/sbin/ce100s-switch-init port10-apply
+sudo CE100S_PORT10_USER_PORT=4 CE100S_PORT10_ALLOW_ACTIVE_USER_PORT=1 \
+    /usr/local/sbin/ce100s-switch-init port10-isolate-activate
+sudo CE100S_PORT10_USER_PORT=4 \
+    /usr/local/sbin/ce100s-switch-init port10-shared-prepare
+```
+
+続いて Linux 側の `bond0` を作成します。
+
 ```sh
 sudo /usr/local/sbin/ce100s-dual-uplink-nm plan
 sudo /usr/local/sbin/ce100s-dual-uplink-nm apply
@@ -304,25 +326,37 @@ cat /proc/net/bonding/bond0
 ```
 
 switch 側は、使用する外部 port（例では switch port 4）を明示して shared-L2 の
-bootstrap を実行します。
+bootstrap（Port 10 の forwarding 有効化）を実行し、check 後に起動時 service を有効化します
+（3.3 節で基本構成用の `ce100s-dhcpd.service` に置き換えていた場合は、同梱の
+`systemd/ce100s-dhcpd.service` を再配置して `daemon-reload` してください。外部 port が 4 以外の
+場合は `ce100s-dual-uplink.service` の `CE100S_PORT10_USER_PORT` も変更します）。
 
 ```sh
 sudo CE100S_PORT10_USER_PORT=4 /usr/local/sbin/ce100s-switch-init port10-shared-bootstrap
 sudo /usr/local/sbin/ce100s-dual-uplink-boot check
+sudo systemctl enable --now ce100s-dual-uplink.service
 ```
 
-`ce100s-dual-uplink.service` は `ce100s-switch-init.service` の後、
-`ce100s-dhcpd.service` の前に、上記を一つの transaction として実行します。
+一度 `bond0` 関連 profile が保存されれば、以後の再起動では `ce100s-dual-uplink.service` が
+`ce100s-switch-init.service` の後、`ce100s-dhcpd.service` の前に、上記 bootstrap と check を
+一つの transaction として実行します。
 check に失敗した場合は full-mesh を保ったまま Port 10 だけを forwarding 停止し、
 Port 9 の経路を残します。
 
-異常時の rollback は順序が重要です。
+異常時に full-mesh を保ったまま Port 9 単独の基本構成（`br0 -> enp7s0f0`）へ戻す
+rollback は順序が重要です（永続化する場合は `ce100s-dual-uplink.service` も disable します）。
 
 ```sh
 sudo /usr/local/sbin/ce100s-dual-uplink-boot safe
 sudo /usr/local/sbin/ce100s-dual-uplink-nm rollback
-sudo CE100S_PORT10_USER_PORT=4 /usr/local/sbin/ce100s-switch-init port10-shared-restore
 ```
+
+これで全 11 port が full-mesh のまま Port 10 だけ forwarding 停止になり、Linux 側は
+`br0 -> enp7s0f0` に戻ります（`port10-shared-restore` は指定外部 port と Port 10 の
+隔離 layout へ戻す command のため、通常の full-mesh 基本構成への切り戻しでは実行しません。
+Port 10 の L1 まで cold 相当の 2500BASE-X・link down に戻して full-mesh に復帰させる場合は、
+続けて `port10-shared-restore` → `port10-isolate-deactivate` → `port10-restore` →
+`port10-isolate-restore` を順に実行します）。
 
 ### 5. テスト
 
@@ -341,7 +375,8 @@ sh tests/test_ce100s_dual_uplink_boot.sh
 
 - `ce100s_switch_init.sh`: `CE100S_MDIO_BUS`、`CE100S_SWITCH_PORTS`、
   `CE100S_CPU_PORT`、`CE100S_BUS_WAIT_SECONDS`、`CE100S_LINK_WAIT_SECONDS`、
-  `CE100S_PORT10_USER_PORT`、`CE100S_PORT10_ALLOW_ACTIVE_USER_PORT`
+  `CE100S_TOPOLOGY_WAIT_SECONDS`、`CE100S_PORT10_USER_PORT`、
+  `CE100S_PORT10_ALLOW_ACTIVE_USER_PORT`
 - `ce100s_dual_uplink_nm.sh`: `CE100S_MANAGEMENT_IF`、`CE100S_MANAGEMENT_PREFIX`、
   `CE100S_BRIDGE_IF`、`CE100S_BRIDGE_ADDRESS`、`CE100S_BOND_IF`、
   `CE100S_PORT9_IF`、`CE100S_PORT10_IF`、`CE100S_ORIGINAL_PORT9_PROFILE`、
@@ -400,8 +435,8 @@ fake 前提と、`ce100s_switch_init.sh` 内の Port 10 チェックが `enp7s0f
 5. **`CE100S_G2_REPRODUCIBLE_RUNBOOK.md` は公開物に含めていません。** 実測ログ・
    実 MAC・管理 IP・個人パスを含むため、公開する場合はマスク版の作成が必要です。
    記事の末尾にはこの旨を注記済みです。
-6. 記事の「systemd unit」の例は現行 unit から `Documentation=` 行を除いた内容と
-   同等です。modules-load 設定のインストール手順は記事本文と本 README の
+6. 記事の `ce100s-switch-init.service` の例は同梱の `systemd/ce100s-switch-init.service` と
+   同一です。modules-load 設定のインストール手順は記事本文と本 README の
    「2. スクリプトと設定をインストールする」の両方に記載しています。
 7. 記事の基本構成部分に埋め込んでいる `ce100s_switch_init.sh` は 2026-07-29 時点の最小版（215 行・参考）で、
    現行版（1287 行）との差（`check` 時の `mdio_netlink` の扱い、`apply` の書き込み順と
