@@ -1,0 +1,19 @@
+#!/bin/sh
+
+set -eu
+
+printf 'switch:%s\n' "$1" >>"${FAKE_DUAL_UPLINK_LOG:?}"
+case "$1" in
+    port10-shared-bootstrap)
+        exit "${FAKE_BOOTSTRAP_RC:-0}"
+        ;;
+    port10-shared-check)
+        exit "${FAKE_SWITCH_CHECK_RC:-0}"
+        ;;
+    port10-shared-deactivate)
+        exit "${FAKE_DEACTIVATE_RC:-0}"
+        ;;
+    *)
+        exit 2
+        ;;
+esac

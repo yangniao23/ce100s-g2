@@ -1,0 +1,22 @@
+[Unit]
+Description=Legacy isolated CE100S G2 Marvell CPU port 10 path (opt-in only)
+Requires=ce100s-switch-init.service
+After=systemd-modules-load.service NetworkManager.service ce100s-switch-init.service
+Before=ce100s-dhcpd.service
+ConditionPathExists=/usr/bin/mdio
+# The shared-L2 bond supersedes this unit. Creating this marker is an explicit
+# opt-in to the mutually exclusive legacy isolated-port configuration.
+ConditionPathExists=/etc/ce100s-enable-isolated-port10
+
+[Service]
+Type=oneshot
+Environment=CE100S_PORT10_USER_PORT=4
+Environment=CE100S_PORT10_ALLOW_ACTIVE_USER_PORT=1
+ExecStart=/usr/local/sbin/ce100s-switch-init port10-isolate-apply
+ExecStart=/usr/local/sbin/ce100s-switch-init port10-apply
+ExecStart=/usr/local/sbin/ce100s-switch-init port10-isolate-activate
+ExecStartPost=/usr/local/sbin/ce100s-switch-init port10-isolate-check
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

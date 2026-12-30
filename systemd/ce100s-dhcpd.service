@@ -1,0 +1,26 @@
+[Unit]
+Description=CE100S G2 DHCPv4 server on br0
+Requires=ce100s-dual-uplink.service
+PartOf=ce100s-dual-uplink.service
+After=ce100s-dual-uplink.service NetworkManager-wait-online.service
+Wants=NetworkManager-wait-online.service
+
+[Service]
+Type=simple
+User=dhcp
+AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+StateDirectory=ce100s-dhcpd
+RuntimeDirectory=ce100s-dhcpd
+ExecStartPre=/usr/bin/test -e /sys/class/net/br0
+ExecStartPre=/usr/bin/touch /var/lib/ce100s-dhcpd/dhcpd.leases
+ExecStart=/usr/bin/dhcpd -4 -f -q -cf /etc/ce100s/dhcpd.conf -lf /var/lib/ce100s-dhcpd/dhcpd.leases -pf /run/ce100s-dhcpd/dhcpd.pid br0
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

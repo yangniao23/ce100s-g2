@@ -1,0 +1,53 @@
+#!/bin/sh
+
+set -eu
+
+state_dir=${FAKE_MDIO_STATE:?FAKE_MDIO_STATE is required}
+port=$3
+reg=$5
+state_file="$state_dir/p${port}r${reg}"
+
+if [ "$#" -eq 6 ]; then
+    value=$6
+    fail_key="p${port}r${reg}"
+    if [ "${FAKE_MDIO_FAIL_WRITE_ONCE:-}" = "$fail_key" ] && \
+       [ ! -e "$state_dir/failed-$fail_key" ]; then
+        : >"$state_dir/failed-$fail_key"
+        exit 1
+    fi
+    if [ "$port" = 10 ] && [ "$reg" = 0 ]; then
+        case "$((value & 0x000f))" in
+            9)
+                value=0x2309
+                ;;
+            11)
+                value=0x230b
+                ;;
+        esac
+    fi
+    printf '%s\n' "$value" >"$state_file"
+    printf '%s:%s:%s\n' "$port" "$reg" "$value" >>"$state_dir/writes"
+    exit 0
+fi
+
+if [ "$port" = 10 ] && [ "$reg" = 0 ]; then
+    status=$(sed -n '1p' "$state_file")
+    mac=$(sed -n '1p' "$state_dir/p10r1")
+    cmode=$((status & 0x000f))
+    mac_masked=$((mac & 0x30cf))
+    link_control=$((mac & 0x0030))
+
+    if [ "$cmode" -eq "$((0x000b))" ]; then
+        printf '0x230b\n'
+    elif [ "$cmode" -eq "$((0x0009))" ] && \
+         [ "$mac_masked" -eq "$((0x20ce))" ] && \
+         [ "$link_control" -eq 0 ] && \
+         [ "${FAKE_MDIO_NO_LINK:-0}" -eq 0 ]; then
+        printf '0x0e09\n'
+    else
+        printf '0x0609\n'
+    fi
+    exit 0
+fi
+
+sed -n '1p' "$state_file"

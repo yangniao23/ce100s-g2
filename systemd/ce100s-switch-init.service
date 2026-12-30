@@ -1,0 +1,15 @@
+[Unit]
+Description=Initialize CE100S G2 Marvell LAN switch forwarding
+After=systemd-modules-load.service NetworkManager.service
+Wants=NetworkManager.service
+Before=ce100s-dhcpd.service
+ConditionPathExists=/usr/bin/mdio
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ce100s-switch-init apply
+ExecStartPost=/usr/local/sbin/ce100s-switch-init check
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

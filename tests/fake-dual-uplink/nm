@@ -1,0 +1,7 @@
+#!/bin/sh
+
+set -eu
+
+printf 'nm:%s\n' "$1" >>"${FAKE_DUAL_UPLINK_LOG:?}"
+test "$1" = check
+exit "${FAKE_NM_CHECK_RC:-0}"

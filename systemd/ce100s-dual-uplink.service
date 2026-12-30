@@ -1,0 +1,22 @@
+[Unit]
+Description=Manage CE100S G2 Port 9/10 shared-L2 dual uplink
+Requires=NetworkManager.service ce100s-switch-init.service
+PartOf=ce100s-switch-init.service
+After=systemd-modules-load.service NetworkManager.service ce100s-switch-init.service
+Before=ce100s-dhcpd.service
+Conflicts=ce100s-port10.service
+ConditionPathExists=/usr/bin/mdio
+ConditionPathExists=/usr/local/sbin/ce100s-dual-uplink-boot
+
+[Service]
+Type=oneshot
+Environment=CE100S_PORT10_USER_PORT=4
+Environment=CE100S_TOPOLOGY_WAIT_SECONDS=30
+Environment=CE100S_LINK_WAIT_SECONDS=30
+ExecStart=/usr/local/sbin/ce100s-dual-uplink-boot start
+ExecReload=/usr/local/sbin/ce100s-dual-uplink-boot check
+RemainAfterExit=yes
+TimeoutStartSec=120s
+
+[Install]
+WantedBy=multi-user.target
