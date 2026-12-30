@@ -130,7 +130,7 @@ ce100s-g2-public/
 
 ### 0. いきなり実機へ書かない
 
-まず記事の図と「触った register」を確認し、対象個体の interface 名・PCI アドレス・
+まず記事の図と「書き換える register」を確認し、対象個体の interface 名・PCI アドレス・
 MDIO bus 名が一致することを read-only で確かめてください。
 `enp5s0` がインターネット接続と既定経路を持つ場合、`enp5s0` の設定変更・down・
 driver 解除・PCI reset は禁止です。

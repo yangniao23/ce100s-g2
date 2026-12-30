@@ -8,13 +8,13 @@ published: false
 
 ## きっかけ
 
-ソラリスノアソビバ（旧 Sora JUNK Laboratory）の[「TrendMicro Cloud Edge CE100s G2 で遊べなかった記録」](https://www.junk-labs.com/junk/trendmicro_cloud_edge_ce100s_g2.html)という記事があります。
+ソラリスノアソビバ（旧 Sora JUNK Laboratory）の[「TrendMicro Cloud Edge CE100s G2 で遊べなかった記録」](https://www.junk-labs.com/junk/trendmicro_cloud_edge_ce100s_g2.html)の続きです。
 
-この機械（以下CE100S G2）には、Intel I211が2ポート、Intel X553 Backplaneが2ポート載っています。そしてX553の先にMarvell 88E6190というswitch ICがあり、そこから筐体の8つのGbEポートが出ている。先行記事はそこまで突き止めていました（[「ネットワークアダプタ」節](https://www.junk-labs.com/junk/trendmicro_cloud_edge_ce100s_g2.html#ネットワークアダプタ)の`lspci`出力と、直後のNIC構成の箇条書き）。元OSに`dsa-drv`、`mv88e6190-drv`、機種固有制御らしい`aewin`が入っていること（[「固有部分に関係してそうなパッケージ」節](https://www.junk-labs.com/junk/trendmicro_cloud_edge_ce100s_g2.html#固有部分に関係してそうなパッケージ)）、`/usr/vtm/scripts/switch.sh`が内部interfaceを上げてdriverを読み込んでいること（[「88E6190をethに見せかけるコードだと思う」節](https://www.junk-labs.com/junk/trendmicro_cloud_edge_ce100s_g2.html#88e6190をethに見せかけるコードだと思う)）も調べられています。
+CE100S G2は、Intel I211が2ポート、Intel X553 Backplaneが2ポートを備え、X553の先にMarvell 88E6190というswitch ICと筐体のGbEポート8つがぶら下がっています。この構成は前の記事の[「ネットワークアダプタ」節](https://www.junk-labs.com/junk/trendmicro_cloud_edge_ce100s_g2.html#ネットワークアダプタ)の`lspci`出力と、直後のNIC構成の箇条書きで確認できます。元OSには`dsa-drv`、`mv88e6190-drv`、機種固有制御らしい`aewin`が入っており（[「固有部分に関係してそうなパッケージ」節](https://www.junk-labs.com/junk/trendmicro_cloud_edge_ce100s_g2.html#固有部分に関係してそうなパッケージ)）、`/usr/vtm/scripts/switch.sh`が内部interfaceを上げてdriverを読み込んでいました（[「88E6190をethに見せかけるコードだと思う」節](https://www.junk-labs.com/junk/trendmicro_cloud_edge_ce100s_g2.html#88e6190をethに見せかけるコードだと思う)）。
 
-ただ、Proxmox VEに入れ替えた環境ではLANポートが初期化できず、独自driverを書いても「受信はできるが送信できない」というところで記録が終わっていました（[「ネットワークアダプタ」節](https://www.junk-labs.com/junk/trendmicro_cloud_edge_ce100s_g2.html#ネットワークアダプタ)末尾）。
+Proxmox VEに入れ替えるとLANポートが初期化できず、独自driverを入れても「受信はできるが送信できない」で記録が終わっていました（[「ネットワークアダプタ」節](https://www.junk-labs.com/junk/trendmicro_cloud_edge_ce100s_g2.html#ネットワークアダプタ)末尾）。
 
-同じ機種の別個体が手元にあったので、Arch Linuxを入れて続きを追ってみました。知りたかったのは5つです。
+同じ機種の別個体が手元にあったので、Arch Linuxを入れて続きを追いました。知りたかったのは次の5点です。
 
 1. X553と88E6190は、どのportでつながっているのか
 2. link upしているのに送信できないのは何が足りないのか
@@ -22,17 +22,13 @@ published: false
 4. cold bootで消える設定はどれで、起動時に戻せるか
 5. 使っていなかったCPU port 10を、予備のuplinkとして使えるか
 
-結果として、この個体で足りなかったのはX553と88E6190の内部link設定と、88E6190のflood設定の2つでした。機種固有driverはロードせず、標準の`ixgbe`と`mdio-tools`だけで外部LANポートまでpingが通るところまで再現できています。さらに2026-08-20以降は、CPU port 10も同じL2に参加させ、`enp7s0f0`をprimary、`enp7s0f1`をbackupとするactive-backup bond経由の予備uplink構成まで作りました（2026-12-31の実rebootで起動時復元まで確認済みです）。
+この個体で足りなかったのは、X553と88E6190の内部link設定と、88E6190のflood設定の2つでした。機種固有driverはロードせず、標準の`ixgbe`と`mdio-tools`だけで外部LANポートまでpingが通るところまで再現しています。さらに2026-08-20以降は、CPU port 10も同じL2に参加させ、`enp7s0f0`をprimary、`enp7s0f1`をbackupとするactive-backup bond経由の予備uplink構成まで作りました（2026-12-31の実rebootで起動時復元まで確認済みです）。
 
-使ったスクリプトと設定は[公開リポジトリ（yangniao23/ce100s-g2）](https://github.com/yangniao23/ce100s-g2)にまとめています。
+スクリプトと設定は[github.com/yangniao23/ce100s-g2](https://github.com/yangniao23/ce100s-g2)に置いています。前半は2026-07-29に確認したCPU port 9だけの基本構成、後半は2026-08-20以降のCPU port 10を使うdual uplink構成の記録です。register値やport番号は個体・revisionに依存するので、他の個体にそのまま流用しないでください。
 
-:::message
-この記事の前半は 2026-07-29 時点の基本構成（CPU port 9、`br0 -> enp7s0f0`）の記録、後半の「その後の発展: Port 10も同じL2に参加させてdual uplinkにする」節は 2026-08-20 以降に追加した dual uplink 構成（CPU port 10、`br0 -> bond0 -> enp7s0f0/enp7s0f1`）の記録です。register値やport番号は個体・revision依存なので、他機種や別個体へそのまま流用しないでください。
-:::
+## 結論
 
-## 結論から
-
-通信が成立した経路はこれです。CPU portは88E6190からLinux側へ戻る内部port、`br0`は`enp7s0f0`を収容するLinux bridgeです。
+通信が成立した経路は次のとおりです。CPU portは88E6190からLinux側へ戻る内部port、`br0`は`enp7s0f0`を収容するLinux bridgeです。
 
 ```text
 外部PC
@@ -43,29 +39,27 @@ published: false
   -> br0 (192.168.100.1/24)
 ```
 
-必要だった処理は3つだけでした。
+必要だった処理は3つです。
 
 1. CPU port 9のCModeを2500BASE-Xから1000BASE-Xへ戻す
 2. CPU port 9のMACを1 Gbit/s、full duplexへ固定する
 3. 外部portとCPU portのPort Controlに、floodを許可するbit `0x000c`を足す
 
-あとは`enp7s0f0`を`br0`に入れれば、固定IPで外部端子越しの相互pingが通ります。動かすところだけ知りたい方は[実働スクリプトと処理の全体像](#実働スクリプトと処理の全体像)まで飛んでください。
+あとは`enp7s0f0`を`br0`に入れれば、固定IPで外部端子越しの相互pingが通ります。手順の詳細は[スクリプトの使い方と処理の流れ](#スクリプトの使い方と処理の流れ)を参照してください。
 
-その後、使っていなかったCPU port 10も同じL2に参加させ、`enp7s0f0`をprimary、`enp7s0f1`をbackupとするactive-backup bondを`br0`の下に置きました。Linuxから外へ出るactive pathは常に1本のまま、Port 10を予備uplinkにできます（詳細は後半の「その後の発展」節、2026-12-31の実rebootで起動時復元まで確認済み）。
+その後、使っていなかったCPU port 10も同じL2に参加させ、`enp7s0f0`をprimary、`enp7s0f1`をbackupとするactive-backup bondを`br0`の下に置きました。Linuxから外へ出るactive pathは常に1本のままで、Port 10を予備uplinkとして使えます（詳細は後半の「発展: CPU port 10とdual uplink」節を参照してください。2026-12-31の実rebootで起動時復元まで確認済みです）。
 
-一方、片付いていないものもあります。独立NICのIntel I211（`enp6s0`）は`NO-CARRIER`のままで、筐体のLAN8端子も別の理由で死んでいます。この記事の手順ではどちらも直りません。
+一方、未解決の項目もあります。独立NICのIntel I211（`enp6s0`）は`NO-CARRIER`のままで、筐体のLAN8端子も別の理由でlinkしません。この記事の手順ではどちらも復旧できません。
 
 :::message alert
-作業中に管理回線を落とさないため、`192.168.50.0/24`の管理回線と既定経路を持つ`enp5s0`には一切触れていません。CPLD、NVRAM、GPIO、意味を確認していないregisterへの書き込みや総当たりも、過去にCPLD操作で`enp6s0`がlink downした経緯があるため復旧手順には含みません（詳細は「踏んだ落とし穴」節）。
+作業中に管理回線を落とさないため、`192.168.50.0/24`の管理回線と既定経路を持つ`enp5s0`には一切触れていません。CPLD、NVRAM、GPIO、意味を確認していないregisterへの書き込みや総当たりも、過去にCPLD操作で`enp6s0`がlink downした経緯があるため復旧手順には含めません（詳細は「うまくいかなかったこと」節）。register値やport番号は個体・revisionに依存し、Port Status registerへの書き込みが他機種でも安全とは限らないため、他の個体に流用する場合は対象chipのdatasheetとupstream driverの処理を確認してください。
 :::
 
-:::message
-正常なCE100S G2をお持ちの方へ: WAN1が`enp6s0`としてlink upする個体の情報を探しています。欲しいものは記事後半の[正常な`enp6s0`の情報を探しています](#正常なenp6s0の情報を探しています)にまとめました。
-:::
+正常なCE100S G2でWAN1が`enp6s0`としてlink upする個体の情報を探しています。必要な情報は記事後半の[情報募集: 正常なenp6s0](#情報募集-正常なenp6s0)にまとめました。
 
 ## この記事で使う言葉
 
-インライン解説を毎回入れると読みにくいので、繰り返し出てくるものだけ先に整理します。
+繰り返し出てくる用語を先に整理します。
 
 | 語 | この記事での意味 |
 |---|---|
@@ -85,24 +79,24 @@ published: false
 | NVRAM | 不揮発メモリ。CPLDの設定保存先 |
 | PHY | 物理層のchip。本機の筐体LAN端子側は88E6190内蔵のcopper PHY |
 
-## link upとframe転送は、まったく別の問題だった
+## flood設定の不足
 
-いちばん時間を使ったのがここです。
+link upしているのに外部へframeが通らない状態から調査を始めました。
 
-`mdio-tools`の導入と構文の詳細は後述しますが、まずは実機で確認したコマンドと結果を並べます。
+`mdio-tools`の導入と構文の詳細は後述します。ここでは実機で確認したコマンドと結果を並べます。
 
-まずchip IDを読んで、相手が本当に88E6190か確認します。
+まずchip IDを読み、相手が88E6190か確認します。
 
 ```sh
 BUS=ixgbe-mdio-0000:07:00.0
 sudo mdio "$BUS" phy 0 raw 3
 ```
 
-`0x1901`。88E6190で合っています。
+`0x1901`が返り、88E6190であることを確認しました。
 
-そしてCPU port 9とX553の間は、1 Gbit/sでlink upしました。`ethtool enp7s0f0`も`Link detected: yes`です。これで通ると思いました。通りませんでした。外部PCとARPすら成立しません。
+CPU port 9とX553の間は1 Gbit/sでlink upしており、`ethtool enp7s0f0`も`Link detected: yes`でした。しかし外部PCとのARPは成立しませんでした。
 
-原因は、全portのPort Control（register `0x04`）が`0x0003`だったことです（2026-07-29の初期検証時点の値。同じ個体でも別の時点では上位bitを含む`0x007f`を観測しており、そちらではflood bitは既に有効でした）。`0x0003`はportをforwarding stateにはします。ただ、forwardingであることと、宛先を知らないframeを他portへ流すことは別の設定でした。
+原因は、全portのPort Control（register `0x04`）が`0x0003`だったことです（2026-07-29の初期検証時点の値。同じ個体でも別の時点では上位bitを含む`0x007f`を観測しており、そちらではflood bitは既に有効でした）。`0x0003`はportをforwarding stateにしますが、宛先を知らないframeを他portへ流すかどうかは別のbitで決まります。
 
 | bit | 意味 |
 |---:|---|
@@ -111,9 +105,9 @@ sudo mdio "$BUS" phy 0 raw 3
 
 Linux upstreamの`mv88e6xxx`もこの2 bitでfloodを制御していて、88E6190がその処理を選ぶことは`mv88e6190_ops`の`port_set_ucast_flood` / `port_set_mcast_flood`から追えます。
 
-ARPはbroadcastなので、`0x0008`がなければCPU portから外部portへ出ていきません。link upしていて、port stateもforwardingで、それでも1 frameも通らない。counterを見るまで気づけませんでした。
+ARPはbroadcastなので、`0x0008`がなければCPU portから外部portへ出ていきません。link upしており、port stateもforwardingであっても1 frameも通らず、counterを見るまで原因に気づけませんでした。
 
-外部portとCPU port 9の現在値に`0x000c`をORすると、この順で通り始めました。
+外部portとCPU port 9の現在値に`0x000c`をORすると、次の順で通り始めました。
 
 1. CPU portから送ったARP requestが、外部portのout-broadcast counterに現れる
 2. 外部portのin-unicast counterが増える
@@ -121,19 +115,19 @@ ARPはbroadcastなので、`0x0008`がなければCPU portから外部portへ出
 4. `ip neigh`が`REACHABLE`になる
 5. 相互pingが成功する
 
-ここで大事なのは、`0x000f`を固定値で書かないことです。
+値は固定値`0x000f`ではなく、現在値にマスクをORして書きます。
 
 ```text
 new_value = old_value | 0x000c
 ```
 
-読んでからORします。実測ではPort Controlが`0x0003`の時点もあれば、上位bitを含む`0x007f`だった時点もありました。固定値で上書きすると、VLANやframe modeなど他の設定を巻き込みます。
+実測ではPort Controlが`0x0003`の時点もあれば、上位bitを含む`0x007f`だった時点もありました。固定値で上書きすると、VLANやframe modeなど他の設定を巻き込みます。
 
-なお上の式は演算の説明で、そのまま実行するcommandではありません。実際の書き込みは、chip IDと入力形式を検証してreadbackまでするスクリプト（後述）だけで行っています。
+上の式は演算の説明で、そのまま実行するcommandではありません。実際の書き込みは、chip IDと入力形式を検証してreadbackまで行うスクリプト（後述）だけで行っています。
 
 ## 対象個体のport構成
 
-Linuxのinterface名、PCI function（1つのPCIデバイスが持つ個別の機能。ここではX553のfunction 0/1）、88E6190の内部port番号、筐体の印字は、それぞれ別物として扱う必要があります。混ぜると、内部linkが上がっただけで「LANが復活した」と誤認します。実際に一度誤認しました。
+Linuxのinterface名、PCI function（1つのPCIデバイスが持つ個別の機能。ここではX553のfunction 0/1）、88E6190の内部port番号、筐体の印字は、それぞれ別物として扱う必要があります。混ぜると、内部linkが上がっただけで「LANが復活した」と誤認します（実際に一度誤認しました）。
 
 OSから見えるinterfaceは4つです。
 
@@ -146,7 +140,7 @@ OSから見えるinterfaceは4つです。
 
 このPCI構成と「X553 Backplane×2が88E6190経由でGbE×8につながる」構造は、先行記事の[「ネットワークアダプタ」節](https://www.junk-labs.com/junk/trendmicro_cloud_edge_ce100s_g2.html#ネットワークアダプタ)と同じです。
 
-88E6190側から見たportの役割はこうなります。
+88E6190側から見たportの役割は次のとおりです。
 
 | 88E6190 port | 役割 | 対象個体での確認 |
 |---:|---|---|
@@ -156,7 +150,7 @@ OSから見えるinterfaceは4つです。
 
 88E6190はport 0〜10の計11 portを持ち、port 9と10がLinux側（X553）へ戻るCPU portです。筐体のGbE端子は8つなので、port 0〜8の9 portのうちどれかが端子に対応しない計算になりますが、この個体で筐体印字との対応を確認できたのはLAN6=port 6、LAN7=port 7、LAN8（正常時）=port 8だけで、port 0の結線は確認できていません。そのため初期化では、候補を漏らさないようport 0〜9を対象にしています。
 
-今回使った経路だけ描くと、こうです。
+今回使った経路は次のとおりです。
 
 ```text
 Linux
@@ -175,9 +169,9 @@ Marvell 88E6190
       筐体LAN端子
 ```
 
-繰り返しになりますが、`enp7s0f0`が1 Gbit/sで上がったという事実が保証するのは、X553とCPU port 9の**筐体内部link**だけです。外部portのPHY、flood設定、FDB、筐体端子のどれについても何も言っていません。
+`enp7s0f0`が1 Gbit/sで上がったという事実が保証するのは、X553とCPU port 9の**筐体内部link**だけです。外部portのPHY、flood設定、FDB、筐体端子のいずれについても何も示していません。
 
-LAN側のbridgeはこの形に固定しました。
+LAN側のbridgeは次の構成に固定しました。
 
 ```text
 br0              192.168.100.1/24
@@ -186,9 +180,9 @@ br0              192.168.100.1/24
 
 `br0`にgatewayは設定せず、既定経路は`enp5s0`側に置いたままにします。基本構成では、CPU port 10側の`enp7s0f1`はbridgeに入れません（後半のdual uplink構成でbond0のbackup slaveにします）。
 
-### 筐体の印字と内部port番号は一致しない
+### 筐体の印字と内部port番号
 
-これは注意というより、この個体で実際に起きたことです。少なくともWAN1/LAN8のbypass relay経路では、筐体の印字と内部port番号を同一視できませんでした。
+この個体で実際に起きたこととして、少なくともWAN1/LAN8のbypass relay経路では、筐体の印字と内部port番号を同一視できませんでした。
 
 | 時点・状態 | 筐体端子 | 実際にlinkした先 | 根拠 |
 |---|---|---|---|
@@ -199,7 +193,7 @@ br0              192.168.100.1/24
 | 2026-07-29の異常時 | LAN7 | 88E6190 port 7 | WAN1との直結試験でport 7/8が同時にlink up |
 | 2026-07-29の異常時 | LAN8 | 対応先なし | 既知正常な対向とケーブルでもport 0〜8と`enp6s0`が全down |
 
-つまり現在の個体では、WAN1の信号がI211ではなくswitch port 8側に入っています。bypass relay経路が変わったという見方と整合しますが、relay接点、coil、magnetics、基板配線のどこが原因かは分かっていません。ですので`port 8`を「筐体のLAN8」と読み替えることはできません。
+現在の個体では、WAN1の信号がI211ではなくswitch port 8側に入っています。bypass relay経路が変わったという見方と整合しますが、relay接点、coil、magnetics、基板配線のどこが原因かは分かっていません。そのため`port 8`を「筐体のLAN8」と読み替えることはできません。
 
 対応の確認は、registerを書かず、ケーブルを1本だけ動かして前後のPort Statusを比べる方法で行いました。
 
@@ -216,11 +210,11 @@ ethtool enp7s0f0 | grep 'Link detected'
 ethtool enp7s0f1 | grep 'Link detected'
 ```
 
-ケーブルを挿してport 8が`0x100f`から`0x1e0f`に変われば、差分の`0x0e00`はLINK `0x0800`、DUPLEX `0x0400`、SPEED 1G `0x0200`です。その瞬間のrelay状態では、信号がport 8に届いているということになります。同時に`enp6s0`が`Link detected: no`のままなら、その端子はI211側に入っていません。
+ケーブルを挿してport 8が`0x100f`から`0x1e0f`に変われば、差分の`0x0e00`はLINK `0x0800`、DUPLEX `0x0400`、SPEED 1G `0x0200`です。その時点のrelay状態では、信号がport 8に届いています。同時に`enp6s0`が`Link detected: no`のままなら、その端子はI211側に入っていません。
 
-## まずread-onlyで状態を採る
+## 状態の採取（read-only）
 
-ハードウェア調査では、何か変える前に同一時点の状態を保存しておかないと、あとで比較できなくなります。最低限これだけは採りました。
+ハードウェア調査では、何かを変える前に同一時点の状態を保存しておかないと、あとで比較できなくなります。最低限として次の状態を採りました。
 
 ```sh
 ip -br link
@@ -272,13 +266,13 @@ sudo insmod ./mdio-netlink.ko
 
 `insmod`はその場限りの検証用で、`/lib/modules`にモジュールが配置されないため再起動後の自動ロードには使えません。再起動後に`modprobe mdio_netlink`や`/etc/modules-load.d/`から自動ロードするには、`modules_install`と`depmod -a`、またはDKMSパッケージ化が必要です。
 
-DKMS版を使う場合、`check`を叩く前に`sudo modprobe mdio_netlink`を実行するか、`/etc/modules-load.d/`に`mdio_netlink`を書いてロードしておきます。`mdio_netlink`が起動中のkernelとheadersに一致していないと`modprobe`が通らず、原因をswitch側に探しにいってしまいます。
+DKMS版を使う場合、`check`の前に`sudo modprobe mdio_netlink`を実行するか、`/etc/modules-load.d/`に`mdio_netlink`を書いてロードしておきます。`mdio_netlink`が起動中のkernelとheadersに一致していないと`modprobe`が通らず、原因をswitch側に探すことになります。
 
-この段階では書き込みません。interfaceのcarrier、既定経路、MDIO busの存在だけ先に固めます。
+この段階では書き込まず、interfaceのcarrier、既定経路、MDIO busの存在だけを先に確認します。
 
-## 触ったregisterは4本だけ
+## 書き換えるregister
 
-使った`mdio` commandの形はこれです。
+使った`mdio` commandの形は次のとおりです。
 
 ```sh
 mdio "$BUS" phy "$port" raw "$register"
@@ -316,7 +310,7 @@ bit定義の出どころはLinux commit `fc02acf6ac0c`です。以下、Linux so
 
 ### `0x00` Port Status
 
-解釈したfieldはこれだけです。
+解釈したfieldは次のとおりです。
 
 | bit / field | mask / value | 意味 |
 |---|---:|---|
@@ -331,7 +325,7 @@ bit定義の出どころはLinux commit `fc02acf6ac0c`です。以下、Linux so
 
 定義は`MV88E6XXX_PORT_STS_*`（[`port.h` L47–L69](https://github.com/torvalds/linux/blob/fc02acf6ac0ccde0c805c2daa9148683cdd01ba8/drivers/net/dsa/mv88e6xxx/port.h#L47-L69)）。現在値をmaskして書き戻す手順は`mv88e6xxx_port_set_cmode()`と同じ方針です（[`port.c` L500–L574](https://github.com/torvalds/linux/blob/fc02acf6ac0ccde0c805c2daa9148683cdd01ba8/drivers/net/dsa/mv88e6xxx/port.c#L500-L574)）。88E6190では`mv88e6190_ops.port_set_cmode`が`mv88e6390_port_set_cmode`を選び（[`chip.c` L4826–L4853](https://github.com/torvalds/linux/blob/fc02acf6ac0ccde0c805c2daa9148683cdd01ba8/drivers/net/dsa/mv88e6xxx/chip.c#L4826-L4853)）、そのwrapperはCPU port 9/10しか受け付けません（[`port.c` L585–L603](https://github.com/torvalds/linux/blob/fc02acf6ac0ccde0c805c2daa9148683cdd01ba8/drivers/net/dsa/mv88e6xxx/port.c#L585-L603)）。
 
-実測値をfieldに分解すると、cold bootで何が起きていたか見えます。
+実測値をfieldに分解すると、cold bootでの状態が分かります。
 
 | Status | LINK | DUPLEX | SPEED | CMode | 解釈 |
 |---:|---|---|---|---|---|
@@ -376,7 +370,7 @@ port stateとfloodが同じregisterに同居しています。port stateは下�
 
 対象をport 0〜9にしたのは、0〜8が外部PHY候補、9がLinuxへ戻るCPU portだからです。基本構成では、使っていないCPU port 10を外し、`enp7s0f1`側に余計な経路を作らないようにしています（dual uplink構成ではPort 10を別modeで段階的に追加します）。
 
-### 直接見えるport registerと、内蔵PHYのregisterは別物
+### 直接見えるport registerと内蔵PHYのregister
 
 ここまでの`0x00`〜`0x04`は、MDIO address 0〜10に直接見えているswitchのport registerです。
 
@@ -387,9 +381,9 @@ port stateとfloodが同じregisterに同居しています。port stateは下�
 | SMI PHY Command | `0x18` | BUSY、Clause 22/45、read/write、PHY address、register address |
 | SMI PHY Data | `0x19` | read/write data |
 
-bit定義は[`global2.h` L192–L210](https://github.com/torvalds/linux/blob/fc02acf6ac0ccde0c805c2daa9148683cdd01ba8/drivers/net/dsa/mv88e6xxx/global2.h#L192-L210)、BUSY待ちとcommand組み立ては[`global2.c` L614–L680](https://github.com/torvalds/linux/blob/fc02acf6ac0ccde0c805c2daa9148683cdd01ba8/drivers/net/dsa/mv88e6xxx/global2.c#L614-L680)にあります。初期化スクリプトは内蔵PHY registerには一切書き込みません。この区別を間違えて、あとで丸1日溶かしました（後述の「間接SMIの式とBUSY待ちを省略しない」）。
+bit定義は[`global2.h` L192–L210](https://github.com/torvalds/linux/blob/fc02acf6ac0ccde0c805c2daa9148683cdd01ba8/drivers/net/dsa/mv88e6xxx/global2.h#L192-L210)、BUSY待ちとcommand組み立ては[`global2.c` L614–L680](https://github.com/torvalds/linux/blob/fc02acf6ac0ccde0c805c2daa9148683cdd01ba8/drivers/net/dsa/mv88e6xxx/global2.c#L614-L680)にあります。初期化スクリプトは内蔵PHY registerには一切書き込みません。この区別を間違えると、PHYのreadbackが`0xffff`になり、原因の切り分けに時間を要します（後述の「間接SMIの式とBUSY待ち」）。
 
-### 初期化前後のまとめ
+### 初期化前後の値
 
 | port | register | 初期化前 | 初期化後 | 操作 |
 |---:|---:|---:|---:|---|
@@ -400,22 +394,22 @@ bit定義は[`global2.h` L192–L210](https://github.com/torvalds/linux/blob/fc0
 
 Port Controlについてスクリプトが保証するのは`value & 0x000c == 0x000c`であって、register全体が`0x000f`になることではありません。別の時点では`0x007f`も実測しています。この4行以外のregisterを初期化のついでに書き換えないことが、今回引いた安全境界です。
 
-## cold bootで初めて分かったCModeの不足
+## cold bootで消えるCMode
 
-最初に書いたスクリプトは、CPU port 9のMAC Controlを1 Gbit/sに戻すだけのものでした。電源を切らない再起動では動きます。何度試しても動きました。
+最初に書いたスクリプトは、CPU port 9のMAC Controlを1 Gbit/sに戻すだけのものでした。電源を切らない再起動では、何度試しても動作しました。
 
-AC電源を落として起動したら、serviceが失敗しました。
+しかしAC電源を落として起動すると、serviceが失敗しました。
 
-cold boot直後の実測値はこうです。
+cold boot直後の実測値は次のとおりです。
 
 ```text
 Status      0x060b
 MAC Control 0x0003
 ```
 
-`0x060b`の下位CModeは`0x000b`、2500BASE-Xです。X553とlinkした値は`0x0009`の1000BASE-Xでした。MAC側の速度だけ1Gにしても、PCS側が2500BASE-Xのままでは噛み合いません。warm rebootではCModeが前のbootの値を保っていたので、この不足が見えていなかったわけです。
+`0x060b`の下位CModeは`0x000b`、2500BASE-Xです。X553とlinkした値は`0x0009`の1000BASE-Xでした。MAC側の速度だけ1Gにしても、PCS側が2500BASE-Xのままでは噛み合いません。warm rebootではCModeが前のbootの値を保っていたため、この不足が見えていませんでした。
 
-`mv88e6xxx_port_set_cmode()`と同じく、Status registerのCMode maskだけ置換します。MAC Controlも同じく、前述のmask `0x30cf`でRMWにします。当時の最小スクリプトでの適用後の遷移がこれです（現行スクリプトではMAC Controlを先に書いてからStatusのCModeを変えます）。
+`mv88e6xxx_port_set_cmode()`と同じく、Status registerはCMode maskだけを置換します。MAC Controlも同様に、前述のmask `0x30cf`でRMWします。当時の最小スクリプトでは、適用後の値が次の順に遷移しました（現行スクリプトではMAC Controlを先に書いてからStatusのCModeを変えます）。
 
 ```text
 CPU port 9 Status:      0x060b -> 0x0609
@@ -425,22 +419,16 @@ CPU port 9 Status:      0x0e09
 
 `0x0609`から`0x0e09`になるまでには少し間があります。CModeを書いた直後はまだlinkしていないので、ここでStatusを読んで判定すると失敗扱いになります。スクリプトが最大30秒待つのはこのためです。
 
-:::message alert
-Port Status registerへの書き込みが他機種でも安全とは限りません。この記事の値を流用せず、対象chipのdatasheetとupstream driverの処理を確認してください。
-:::
+## スクリプトの使い方と処理の流れ
 
-## 実働スクリプトと処理の全体像
+この節には、実運用で使う現行版の手順と、仕組みを読むための2026-07-29時点の最小版（215行・参考コード）を置いています。書き換える対象は、CPU port 9のCMode / MAC Control bitとport 0〜9のflood bit `0x000c`だけです。chip ID、read値の形式、link状態、書き込み後のreadbackを検証し、CPLD、NVRAM、GPIO、`enp5s0`、CPU port 10には触れません。
 
-この節には、実運用で使う現行版の手順と、仕組みを読むための2026-07-29時点の最小版（215行・参考コード）を置いています。書き換える対象は、CPU port 9 の CMode / MAC Control bit と port 0〜9 の flood bit `0x000c` だけです。chip ID、read 値の形式、link 状態、書き込み後の readback を検証し、CPLD、NVRAM、GPIO、`enp5s0`、CPU port 10 には触れません。
+以下で説明する`check`や`apply`の挙動は、断りがない限り現行版（1287行）の仕様です。`check`はswitch registerを書き換えませんが、`mdio_netlink`が未ロードなら`modprobe`せずに失敗し、`modprobe`まで行うのは`apply`系のmodeだけです。`apply`はregisterを書き換えるため、CE100S G2かつ同じport構成だと確認できた個体のみで使用します。
 
-[公開リポジトリ](https://github.com/yangniao23/ce100s-g2)のルートにある現行版の `ce100s_switch_init.sh` は 1287 行で、Port 10 用の guarded mode（`port10-*`）、preflight、自動 rollback などが追加されています。install と実運用には現行版を使ってください。
-
-:::message alert
-以下で説明する `check` や `apply` の挙動は、断りがない限り現行版（1287行）の仕様です。先に前述の read-only 採取で、interface と MDIO bus の対応を確認してください。`check` は switch register を書き換えませんが、`mdio_netlink` が未ロードなら `modprobe` せずに失敗します（先に `/etc/modules-load.d/` などでロードしておきます）。`modprobe` まで行うのは `apply` 系の mode だけです。`apply` は register を書き換えるので、CE100S G2 かつ同じ port 構成だと確認できた個体だけで使ってください。
-:::
+[公開リポジトリ](https://github.com/yangniao23/ce100s-g2)のルートにある現行版の`ce100s_switch_init.sh`は1287行で、Port 10用のguarded mode（`port10-*`）、preflight、自動rollbackなどが追加されています。installと実運用では現行版を使用します。
 
 :::details ce100s_switch_init.sh（2026-07-29 時点の最小版・参考）
-これは当時の版なので、現行版とは次の点が違います。`check` 時にも `modprobe` を試みる、書き込み順が Status `0x00` → MAC Control `0x01` である、live guard がない、書き込み後の検証が現行のマスク付き書き込み処理（mask範囲の一致とmask外bitの不変確認）と異なる、の4点です。現行版の挙動は下の install 手順以降と「systemd unitと実行順序」節で説明します。
+これは当時の版であり、現行版とは次の点が異なります。`check`時にも`modprobe`を試みる、書き込み順がStatus `0x00` → MAC Control `0x01`である、live guardがない、書き込み後の検証が現行のマスク付き書き込み処理（mask範囲の一致とmask外bitの不変確認）と異なる、の4点です。現行版の挙動は下のinstall手順以降と「systemdでの起動時復元」節で説明します。
 
 ```sh
 #!/bin/sh
@@ -661,7 +649,7 @@ exit "$check_failed"
 ```
 :::
 
-以下の install 手順は、公開リポジトリの現行 `ce100s_switch_init.sh` を配置する前提です。この記事に載せている最小版をそのまま install しないでください。現行版では、`mdio_netlink` の扱い（`check` は `modprobe` せず失敗する）、書き込み順（MAC Control → Status）、live guard、マスク付き書き込み処理による readback が最小版と異なります。
+以下のinstall手順は、公開リポジトリの現行`ce100s_switch_init.sh`を配置する前提です。この記事に載せている最小版をそのままinstallするのではなく、現行版を使用します。現行版では、`mdio_netlink`の扱い（`check`は`modprobe`せず失敗する）、書き込み順（MAC Control → Status）、live guard、マスク付き書き込み処理によるreadbackが最小版と異なります。
 
 ```sh
 sh -n ce100s_switch_init.sh
@@ -670,7 +658,7 @@ sudo install -o root -g root -m 0755 \
     ce100s_switch_init.sh /usr/local/sbin/ce100s-switch-init
 ```
 
-適用前に`check`で現在値を読みます。足りなければ非zeroで終了し、不足している項目を表示します。`mdio_netlink` が未ロードだと、`check` は書き込みも `modprobe` もせずに失敗します。先に `sudo modprobe mdio_netlink` を実行するか、`/etc/modules-load.d/ce100s-mdio-netlink.conf` を配置してロードしておいてください。
+適用前に`check`で現在値を読みます。足りなければ非zeroで終了し、不足している項目を表示します。`mdio_netlink`が未ロードだと、`check`は書き込みも`modprobe`もせずに失敗します。先に`sudo modprobe mdio_netlink`を実行するか、`/etc/modules-load.d/ce100s-mdio-netlink.conf`を配置してロードしておきます。
 
 ```sh
 sudo /usr/local/sbin/ce100s-switch-init check
@@ -683,9 +671,9 @@ sudo /usr/local/sbin/ce100s-switch-init apply
 sudo /usr/local/sbin/ce100s-switch-init check
 ```
 
-自動起動に進む前に、ここで手動のreadbackと通信確認までやっておくと切り分けが楽です。
+自動起動に進む前に、手動のreadbackと通信確認まで行っておくと切り分けが容易です。
 
-## `br0`をNetworkManagerで永続化する
+## NetworkManagerでの永続化
 
 新規構築時は、`br0`に`192.168.100.1/24`を付け、memberは`enp7s0f0`だけにします。
 
@@ -723,11 +711,11 @@ bridge link show
 ip route show default
 ```
 
-見るのは3点です。`br0`が`192.168.100.1/24`を持っている、bridge memberが`enp7s0f0`だけ、既定経路が`enp5s0`から動いていない。3つめは毎回確認します。
+確認するのは、`br0`が`192.168.100.1/24`を持つこと、bridge memberが`enp7s0f0`だけであること、既定経路が`enp5s0`から動いていないことの3点です。3点めは毎回確認します。
 
-## systemd unitと実行順序
+## systemdでの起動時復元
 
-switch側の設定はvolatileなので、起動ごとに戻します。oneshotで走らせる現行 `ce100s_switch_init.sh`（CPU port 9 のデフォルト経路）の処理順序はこうです。
+switch側の設定はvolatileなので、起動ごとに戻す必要があります。oneshotで実行する現行`ce100s_switch_init.sh`（CPU port 9のデフォルト経路）の処理順序は次のとおりです。
 
 1. `mdio` command の存在を確認する
 2. `mdio_netlink` が未ロードなら、`apply` 系だけ `modprobe` する（`check` はここで失敗して終了）
@@ -740,7 +728,7 @@ switch側の設定はvolatileなので、起動ごとに戻します。oneshot�
 9. port 0〜9 の Port Control（`0x04`）に flood bit `0x000c` を OR する形で書き換え、readback する
 10. `check` では書き込みをせず、同じ mask の値と link 状態を確認し、1つでも足りなければ非 zero で終了する
 
-ここで注意したいのは、読み出し（`check`）は Status `0x00` → MAC Control `0x01` の順なのに対し、書き込み（`apply`）は MAC Control `0x01` → Status `0x00` の順だということです。check で読む順と apply で書く順を混同しないでください。
+なお、読み出し（`check`）はStatus `0x00` → MAC Control `0x01`の順であるのに対し、書き込み（`apply`）はMAC Control `0x01` → Status `0x00`の順です。checkで読む順とapplyで書く順は異なります。
 
 また、readback は register 全体の一致ではありません。スクリプトのマスク付き書き込み処理は、書き込んだ mask の範囲が target と一致するかを検証し、MAC Control と Port Control ではさらに、mask 外の bit が書き込み前のまま変わっていないことも検証します。Status の CMode は mask 範囲の一致だけを確認します。
 
@@ -756,7 +744,7 @@ switch側の設定はvolatileなので、起動ごとに戻します。oneshot�
 
 CMode `0x0009`は手順7で別に見ています。これを分けておくと、「CModeは正しいがPCSが同期していない」と「link表示はあるがCModeが違う」を区別できます。
 
-unitはkernel moduleとNetworkManagerの後に走らせます。
+unitはkernel moduleとNetworkManagerの後に起動します。
 
 ```ini
 [Unit]
@@ -776,7 +764,7 @@ RemainAfterExit=yes
 WantedBy=multi-user.target
 ```
 
-`ConditionPathExists=/usr/bin/mdio` は、`mdio` コマンドがそのパスに無いと unit をエラーも出さずスキップする条件です。`/usr/local/bin/mdio`など別の場所に置いた場合は書き換えてください。`Before=ce100s-dhcpd.service` は後述のDHCPを使う場合の順序指定で、unitが存在しなくても無害です。
+`ConditionPathExists=/usr/bin/mdio`は、`mdio`コマンドがそのパスに無いとunitをエラーも出さずスキップする条件です。`/usr/local/bin/mdio`など別の場所に置いた場合は書き換えます。`Before=ce100s-dhcpd.service`は後述のDHCPを使う場合の順序指定で、unitが存在しなくても無害です。
 
 `config/modules-load.d/ce100s-mdio-netlink.conf` を `/etc/modules-load.d/` に置くと、`systemd-modules-load.service` が `mdio_netlink` を起動時にロードします。中身はモジュール名の1行です。
 
@@ -808,7 +796,7 @@ journalctl -u ce100s-switch-init.service -b
 
 再現時は、CPU port 9がMAC Control `0x20ce`、Status `0x0e09`、対象portのPort Controlが全てflood bitを含む状態になりました。
 
-sourceとinstall済みファイルの一致も見ます。
+sourceとinstall済みファイルの一致も確認します。
 
 ```sh
 cmp ce100s_switch_init.sh /usr/local/sbin/ce100s-switch-init
@@ -818,11 +806,11 @@ cmp config/modules-load.d/ce100s-mdio-netlink.conf \
     /etc/modules-load.d/ce100s-mdio-netlink.conf
 ```
 
-この`cmp`を習慣にしたのは、正本を直したのにinstallし忘れて「直したはずのバグ」を30分追いかけたからです。
+正本を修正したのにinstallし忘れ、修正済みのつもりの不具合を追いかけたことがあるため、この`cmp`も確認項目にしています。
 
-## 疎通確認はL1から積み上げる
+## 疎通の確認手順
 
-serviceが`active`なのは、外部端子まで通っている証明にはなりません。この順で見ます。
+serviceが`active`であっても、外部端子まで通っている証明にはなりません。次の順で確認します。
 
 ```sh
 sudo /usr/local/sbin/ce100s-switch-init check
@@ -844,9 +832,9 @@ ping -c 5 -W 1 -I br0 192.168.100.2
 
 再現試験では、固定addressでの相互pingが5 packet中5 packet、loss 0%、平均RTT 0.184 msでした。
 
-## 踏んだ落とし穴
+## うまくいかなかったこと
 
-### 1. CPLDのcommand byteをregister番地として扱わない
+### 1. CPLDのcommand byteの解釈
 
 本機のLanner Gen3 bypass CPLDはI2C bus 1のaddress `0x37`にありますが、単純なbyte register群ではなく、SMBus command protocolで動きます。command byteは番地ではなく、CPLDへの要求内容です。
 
@@ -861,15 +849,15 @@ ping -c 5 -W 1 -I br0 192.168.100.2
 05:55:34.982  enp6s0 NIC Link is Down
 ```
 
-このboot以降、`enp6s0`のlink up記録は一度もありません。約0.13秒間隔の連続実行なので単一commandには絞れませんが、volatile値をfactory defaultに戻した直後にNVRAMへ保存している点と、AC断でも異常経路が残る点は整合します。とくに`0x0b`のNVRAM保存はマニュアル記載の書き込み上限が10,000回です。意味の確定していないcommand、総当たり、NVRAMへの反復保存はやるべきではありませんでした。
+このboot以降、`enp6s0`のlink up記録は一度もありません。約0.13秒間隔の連続実行なので単一commandには絞れませんが、volatile値をfactory defaultに戻した直後にNVRAMへ保存している点と、AC断でも異常経路が残る点は整合します。とくに`0x0b`のNVRAM保存はマニュアル記載の書き込み上限が10,000回です。意味の確定していないcommandへの書き込み、総当たり、NVRAMへの反復保存は避けるべき操作でした。
 
-なお、前日の2026-05-28の初回CPLD総当たり後には一度復旧しており、2026-05-29 05:17のbootでは1G/fullでlink upしていました。以前の調査メモには「AC電源断で復旧した」と書かれていましたが、journalの時系列と突き合わせると、2026-05-28のAC復帰直後はlink downのままで、その後の全command zero走査中に復旧し、翌2026-05-29 05:55:34の全command zero走査の直後から再びlink downして以降戻らなくなっていました。メモの記述をそのまま前提にすると、間違った再現手順を作ることになります。
+また、前日の2026-05-28の初回CPLD総当たり後には一度復旧しており、2026-05-29 05:17のbootでは1G/fullでlink upしていました。以前の調査メモには「AC電源断で復旧した」と書かれていましたが、journalの時系列と突き合わせると、2026-05-28のAC復帰直後はlink downのままで、その後の全command zero走査中に復旧し、翌2026-05-29 05:55:34の全command zero走査の直後から再びlink downして以降戻らなくなっていました。
 
-### 2. 間接SMIの式とBUSY待ちを省略しない
+### 2. 間接SMIの式とBUSY待ち
 
-88E6190の内蔵PHYを読もうとして、古いローカルスクリプトの式が間違っていたため、返ってくる`0xffff`をずっと「PHYが無応答」と解釈していました。実際はPHYは生きていて、こちらの読み方が壊れていただけです。
+88E6190の内蔵PHYを読む際、古いローカルスクリプトの式が間違っていたため、返ってくる`0xffff`を「PHYが無応答」と解釈していました。実際にはPHYは応答しており、読み取り式の側が誤っていました。
 
-Linux upstreamと照合したClause 22 internal PHY readはこの形です。
+Linux upstreamと照合したClause 22 internal PHY readは次の形です。
 
 ```text
 0x8000 BUSY
@@ -883,21 +871,21 @@ command発行の前後で、BUSY bitがclearするまで読み続けるpollも�
 
 式を直したらPHY 8から`BMCR 0x1140`（basic mode control register）、`BMSR 0x7949`（basic mode status register）、`ID1 0x0141`、`ID2 0x0c00`が返りました。`0xffff`は無応答の証拠ではありませんでした。
 
-### 3. rebootを成功条件に入れるなら、実際にrebootして確かめる
+### 3. rebootによる起動確認
 
-volatileな設定は、今のbootで動いていても意味がありません。最初のスクリプトがcold bootでCModeが戻ることを見落としていたのは前述のとおりです。
+volatileな設定は、現在のbootで動作していても再起動後には残りません。最初のスクリプトがcold bootでCModeが戻ることを見落としていたのは前述のとおりです。
 
-ただし、遠隔作業中のrebootやnetwork service再起動は接続を失う可能性があります。許可と現地復旧手段を確保してから実行してください。
+ただし、遠隔作業中のrebootやnetwork service再起動は接続を失う可能性があるため、許可と現地復旧手段を確保してから実行します。
 
-### 4. 原因不明の再起動が2回あった
+### 4. 原因不明の再起動（2回）
 
 LAN8を単独で調べていたとき、CPLDへの書き込み試験の直後に、正常shutdownもkernel panicもpstore（kernel panic前のログを残す永続storage）もない再起動が2回起きました。`last -x`はどちらもcrashと記録し、WDAT watchdog（ACPI WDAT経由のハードウェアwatchdog）はinactive、bootstatusは`0`でした。
 
-2回に共通していて、直前の「runtime + PHY resetだけ」の試験には無かった書き込みは、`0x11`（just-on）の`0 -> 1`変更です。`0x0f`は1回目だけ、`0x10`は2回目だけなので、どちらも必要条件ではありません。因果関係は証明できていませんが、再現性からは`0x11`がいちばん疑わしい。以降、`0x11`、`0x0f`、Watchdog 1〜3への追加writeは行っていません。
+2回に共通していて、直前の「runtime + PHY resetだけ」の試験には無かった書き込みは、`0x11`（just-on）の`0 -> 1`変更です。`0x0f`は1回目だけ、`0x10`は2回目だけなので、どちらも必要条件ではありません。因果関係は証明できていませんが、再現性からは`0x11`がいちばん疑わしいと考えています。以降、`0x11`、`0x0f`、Watchdog 1〜3への追加writeは行っていません。
 
 ## 基本構成のまとめ
 
-この調査でいちばん効いたのは、「NICがlink upした」と「外部LANへEthernet frameが流れる」を最初から別の話として扱ったことでした。link upを見て満足していた間、原因はずっとPort Controlの2 bitでした。
+この調査では、「NICがlink upした」と「外部LANへEthernet frameが流れる」を最初から別の話として扱ったことが重要でした。link upだけを見ていた間、原因はPort Controlの2 bitにありました。
 
 - CPU portのCModeとMAC速度を一致させる。cold bootでは前者が戻る
 - forwarding stateだけでなく、unknown-unicastとbroadcastのfloodを見る
@@ -907,7 +895,7 @@ LAN8を単独で調べていたとき、CPLDへの書き込み試験の直後に
 
 これで、管理回線を維持したまま、CE100S G2の内蔵88E6190経由のLANを再現可能な形にできました。ここまではCPU port 9だけを使う基本構成です。後半では、残していたCPU port 10を予備uplinkとして使う構成に進みます。
 
-## 補足: DHCPも通した
+## DHCPも通す
 
 DHCPはswitch初期化の本質ではありませんが、broadcastが双方向に通る最終確認として使えるので、ISC DHCP serverを`br0`だけにbindしました。ISC DHCPはupstream EOLですが、本機では疎通検証目的で使用しています。`dhcp` packageが必要です。設定例は公開リポジトリの`config/dhcpd-ce100s.conf`にあります。
 
@@ -944,9 +932,7 @@ subnet 192.168.100.0 netmask 255.255.255.0 {
 }
 ```
 
-:::message alert
-同梱の`systemd/ce100s-dhcpd.service`は後述のdual uplink連鎖用で、`Requires=ce100s-dual-uplink.service`、`PartOf=ce100s-dual-uplink.service`（systemdのPartOf=。依存元のstop/restartに追随して自身も止まる）、`After=ce100s-dual-uplink.service`を含みます。`bond0`を作らない基本構成（`br0 -> enp7s0f0`）ではそのままenableしないでください。`Requires=`先の`ce100s-dual-uplink.service`を配置していなければ依存先が見つからず、配置していても`bond0`が無いためその前提チェック（preflightや最大30秒のLinux topology待機）が失敗するので、どちらの場合も`ce100s-dhcpd.service`自体が依存エラーで起動しません。
-:::
+同梱の`systemd/ce100s-dhcpd.service`は後述のdual uplink連鎖用で、`Requires=ce100s-dual-uplink.service`、`PartOf=ce100s-dual-uplink.service`（systemdのPartOf=。依存元のstop/restartに追随して自身も止まる）、`After=ce100s-dual-uplink.service`を含みます。`bond0`を作らない基本構成（`br0 -> enp7s0f0`）ではそのままenableしません。`Requires=`先の`ce100s-dual-uplink.service`を配置していなければ依存先が見つからず、配置していても`bond0`が無いためその前提チェック（preflightや最大30秒のLinux topology待機）が失敗するので、どちらの場合も`ce100s-dhcpd.service`自体が依存エラーで起動しません。
 
 基本構成では、dual-uplinkへの依存を外した次のunitを`/etc/systemd/system/ce100s-dhcpd.service`として配置します（同梱unitを置き換える形になります）。
 
@@ -984,11 +970,11 @@ sudo systemctl enable --now ce100s-dhcpd.service
 
 外部PCとのDISCOVER / OFFER / REQUEST / ACKとactive leaseまで確認できました。
 
-1つ落とし穴があって、CPU port 10側の`enp7s0f1`でDHCP clientが動くと、そのDISCOVERがswitch内を回って`br0`に戻り、DHCP serverが自分自身にOFFERを返し続けます。通常はPort 10のCModeが2500BASE-Xのままでlinkしませんが、warm rebootなどでPort 10側のlinkが生きている状態ではこの経路が成立します。ログが埋まって原因を探す羽目になったので、当該profileのautoconnectは無効にしています。後半のdual uplink構成では、`enp7s0f1`はbond0のbackup slaveに収まり、DHCP client用のprofileは使いません。
+1点注意が必要で、CPU port 10側の`enp7s0f1`でDHCP clientが動くと、そのDISCOVERがswitch内を回って`br0`に戻り、DHCP serverが自分自身にOFFERを返し続けます。通常はPort 10のCModeが2500BASE-Xのままでlinkしませんが、warm rebootなどでPort 10側のlinkが生きている状態ではこの経路が成立します。ログが埋まって原因の調査に時間を要したため、当該profileのautoconnectは無効にしています。後半のdual uplink構成では、`enp7s0f1`はbond0のbackup slaveに収まり、DHCP client用のprofileは使いません。
 
 ここで確認したのはLAN内のaddress配布までです。NAT、firewall、IP forwarding、インターネット共有は別の設定です。
 
-## その後の発展: Port 10も同じL2に参加させてdual uplinkにする
+## 発展: CPU port 10とdual uplink
 
 ここまでは CPU port 9 だけを使う構成でした。2026-08-20 以降、この個体では使っていなかった CPU port 10 も同じ L2 に参加させ、`br0 -> bond0 -> enp7s0f0/enp7s0f1` とする dual uplink 構成へ発展させました。Port 9 側の初期化や flood bit、CMode の説明は前半の各節を参照してください。
 
@@ -1001,7 +987,7 @@ enp7s0f1  X553 function 1  -> Marvell 88E6190 CPU port 10
 
 最初に使えていたのは`enp7s0f0`だけでした。`enp7s0f1`を単純にbridgeへ追加すれば2本のuplinkになるようにも見えますが、それではLinux側のloop、broadcastの二重送信、switch側の未知unicast転送を整理できません。
 
-この節では、次の構成を実機で作った記録をまとめます。
+この節では、次の構成を実機で構築した記録をまとめます。
 
 ```text
 br0 (192.168.100.1/24)
@@ -1010,13 +996,9 @@ br0 (192.168.100.1/24)
        └─ enp7s0f1 -> CPU port 10 (backup)
 ```
 
-Port 9とPort 10はswitch fabric上では同じL2に参加させます。ただしLinuxから外へ出すactive pathは常に1本にします。これが今回の実用上の落としどころです。
+Port 9とPort 10はswitch fabric上では同じL2に参加させます。ただしLinuxから外へ出すactive pathは常に1本にします。これが今回の実用上の要点です。この構成でも管理回線の`enp5s0`は変更しておらず、2026-12-31の実rebootで管理回線のaddressと既定経路が起動後もそのまま残っていることを確認しました。
 
-:::message alert
-この構成でも、管理回線の`enp5s0`を一切変更していません。`enp5s0`は`192.168.50.0/24`と既定経路を持つため、実験対象から外します。2026-12-31の実rebootでも、管理回線のaddressと既定経路は起動後そのまま残っていることを確認しました。
-:::
-
-### 純正ドライバは2本のuplinkをどう扱うのか
+### 純正ドライバの2 uplinkの扱い
 
 純正のLinux `ixgbe`は、X553の2つのPCI functionを別々のNICとして認識します。つまり、次のことまではドライバの仕事です。
 
@@ -1028,7 +1010,7 @@ Port 9とPort 10はswitch fabric上では同じL2に参加させます。ただ�
 
 今回の確認では、Port 9/10とも1G/fullにできました。問題は物理linkだけではなく、Marvell側のCMode、MAC Control、Port Control、そしてLinux側のL2構成でした。
 
-### Port 10を使えるようにする
+### Port 10の有効化
 
 使うinterfaceは前半の「対象個体のport構成」にある`enp7s0f0`（CPU port 9）と`enp7s0f1`（CPU port 10）の2本です。`mdio`の`phy 9`や`phy 10`は、ここでは内蔵PHYのClause 22 addressではなく、88E6190のport register addressとして使っています。
 
@@ -1044,7 +1026,7 @@ Statusのtarget `0x0e09`は「`0x0e09`をそのまま書き込む」という意
 
 Port Controlが`0x007f`なのは、前半で触れた2026-07-29時点で全portが`0x0003`だったのとは時点が違います。2026-08-20時点のPort 10（およびPort 9）はforwarding stateにflood bit `0x0004` / `0x0008`と上位bitを含む`0x007f`で、flood bit自体は既に有効でした。前半で`0x0003`に`0x000c`を足したのと初期値が違うだけで、必要なbitは既に立っています。現行`ce100s_switch_init.sh`の`port10-*`系modeは、この対象個体の実測値（Port 9が`0x0e09` / `0x20ce` / `0x007f`、Port 10と指定した外部portのPort Controlのstate以外のbitが`0x007c`）をpreflight条件として検査します。
 
-CModeをいきなり変更せず、次の6手順で進めます。
+CModeを直接変更せず、次の6手順で進めます。
 
 1. Port 10のPort Controlを一時的にforwarding停止
 2. linkをforce down
@@ -1067,7 +1049,7 @@ port 10  map=0x03ff  FID=0
 
 この状態をfull-meshと呼びます。11 portすべてがfull-mesh条件を満たすことをreadbackし、Port 9の値が変わっていないことも毎回検証します。初回の共有構成ではFIDを0のまま保持しました。FIDを分けるとATU/FDBも別になるため、将来の追加段階としています。
 
-### Linux側はbridgeではなくactive-backup bond
+### Linux側はactive-backup bond
 
 両NICを同じbridgeへ直接入れると、同じブロードキャストを2本から出す構成になり、外部switchやFDBの状態によってはloopやMAC flapを招きます。
 
@@ -1093,7 +1075,7 @@ br0
     └── enp7s0f1
 ```
 
-`enp7s0f0`と`enp7s0f1`にはIP addressを設定しません。DHCP clientも起動しません。DHCP serverを使う場合は`br0`だけへbindします。
+`enp7s0f0`と`enp7s0f1`にはIP addressを設定せず、DHCP clientも起動しません。DHCP serverを使う場合は`br0`だけへbindします。
 
 `ce100s_dual_uplink_nm.sh`の`apply`は、既存の`br0-slave`（`enp7s0f0`用）と`enp7s0f1`のprofileが無い場合、`enp7s0f0`が`br0`に直接付いていない場合、`enp7s0f1`にmasterが付いている場合に拒否します。`br0`のprofileは前半の手順で作成済みの前提です。前半の`br0`節で`enp7s0f1`のprofileを作っていない場合は、IP addressなし・autoconnect無効で先に作っておくか、既存profile名を`CE100S_ORIGINAL_PORT10_PROFILE`（Port 9側は`CE100S_ORIGINAL_PORT9_PROFILE`）で指定してください。
 
@@ -1120,7 +1102,7 @@ sudo install -o root -g root -m 0644 \
 sudo systemctl daemon-reload
 ```
 
-基本構成（前半の`br0 -> enp7s0f0`）と、`br0`・`br0-slave`・`enp7s0f1`のprofileができている状態から進めます。ここで注意が1つあります。初回構築で使う`ce100s-dual-uplink-nm apply`は、`bond0`作成後に`enp7s0f0`と`enp7s0f1`の両slaveが10秒以内に`MII Status: up`になることを要求し、満たせないと自動でrollbackします。一方、後述の`port10-shared-bootstrap`は`bond0`が既に存在しないと書き込みを拒否します。そのため、Port 10がまだcold状態（2500BASE-Xでlink down）の個体で初回移行するときは、先に隔離mode経由でPort 10のL1だけを1000BASE-X 1G/fullに上げ、`port10-shared-prepare`で全11 portをfull-meshに戻しつつPort 10のforwardingだけを停止（`0x007c`）させておきます（既にPort 10のL1が1G/fullで、Port 10のforwardingだけ停止済みの状態なら不要です）。
+基本構成（前半の`br0 -> enp7s0f0`）と、`br0`・`br0-slave`・`enp7s0f1`のprofileができている状態から進めます。初回構築で使う`ce100s-dual-uplink-nm apply`は、`bond0`作成後に`enp7s0f0`と`enp7s0f1`の両slaveが10秒以内に`MII Status: up`になることを要求し、満たせないと自動でrollbackします。一方、後述の`port10-shared-bootstrap`は`bond0`が既に存在しないと書き込みを拒否します。そのため、Port 10がまだcold状態（2500BASE-Xでlink down）の個体で初回移行するときは、先に隔離mode経由でPort 10のL1だけを1000BASE-X 1G/fullに上げ、`port10-shared-prepare`で全11 portをfull-meshに戻しつつPort 10のforwardingだけを停止（`0x007c`）させておきます（既にPort 10のL1が1G/fullで、Port 10のforwardingだけ停止済みの状態なら不要です）。
 
 ```sh
 sudo CE100S_PORT10_USER_PORT=4 CE100S_PORT10_ALLOW_ACTIVE_USER_PORT=1 \
@@ -1150,7 +1132,7 @@ sudo CE100S_PORT10_USER_PORT=4 /usr/local/sbin/ce100s-switch-init port10-shared-
 sudo /usr/local/sbin/ce100s-dual-uplink-boot check
 ```
 
-`CE100S_PORT10_USER_PORT`は、Port 10と対になる外部switch portを0〜8から1つ明示する環境変数です。隔離modeでは「Port 10と組にして隔離する外部port」、shared bootstrap / checkでは「forwarding状態を事前確認する外部port」、後述の`port10-shared-restore`では「隔離layoutへ戻す対象の外部port」として使われ、未指定や範囲外だとスクリプトが拒否します。この個体では、ケーブルを差し替えた時点で外部linkが上がっていたのがswitch port 4だけだったため4を指定しました（`CE100S_PORT10_ALLOW_ACTIVE_USER_PORT=1`は、その外部portが既にlink up中でも一時的な隔離移行を許可する指定です）。実際に使う環境では、対向機器がつながっている外部port番号に合わせてください。同梱の`systemd/ce100s-dual-uplink.service`にも`Environment=CE100S_PORT10_USER_PORT=4`が入っているため、別portを使う場合はunit側も合わせて変更します。
+`CE100S_PORT10_USER_PORT`は、Port 10と対になる外部switch portを0〜8から1つ明示する環境変数です。隔離modeでは「Port 10と組にして隔離する外部port」、shared bootstrap / checkでは「forwarding状態を事前確認する外部port」、後述の`port10-shared-restore`では「隔離layoutへ戻す対象の外部port」として使われ、未指定や範囲外だとスクリプトが拒否します。この個体では、ケーブルを差し替えた時点で外部linkが上がっていたのがswitch port 4だけだったため4を指定しました（`CE100S_PORT10_ALLOW_ACTIVE_USER_PORT=1`は、その外部portが既にlink up中でも一時的な隔離移行を許可する指定です）。実際に使う環境では、対向機器がつながっている外部port番号に合わせます。同梱の`systemd/ce100s-dual-uplink.service`にも`Environment=CE100S_PORT10_USER_PORT=4`が入っているため、別portを使う場合はunit側も合わせて変更します。
 
 `ce100s-dual-uplink-boot check`は、NetworkManager側の`br0 -> bond0 -> enp7s0f0/enp7s0f1`、`bond0`のmodeと`all_slaves_active=0`、両slaveのMII status、switch側の全11 port full-mesh / FID 0、Port 10の1G/fullとforwarding、Port 9の不変をread-onlyで確認します。確認できたら起動時serviceを有効化します。DHCPを使っていて前半の基本構成用`ce100s-dhcpd.service`を置いていた場合は、先に同梱のdual uplink連鎖用`systemd/ce100s-dhcpd.service`で置き換えて`daemon-reload`します（下の`install`と`daemon-reload`はその場合だけ実行します）。
 
@@ -1164,7 +1146,7 @@ sudo systemctl enable --now ce100s-dual-uplink.service
 
 一度NetworkManagerに`bond0`関連profileが保存されれば、以後のcold bootでは上記の4段階の隔離準備は不要です。起動時にNetworkManagerが先に`br0 -> bond0 -> enp7s0f0/enp7s0f1`を構成し、`ce100s-dual-uplink.service`が`ce100s-switch-init.service`の後、`ce100s-dhcpd.service`の前に`ce100s-dual-uplink-boot start`をoneshotで実行してPort 10のL1とforwardingを復元します。`start`は上記のbootstrap、NetworkManager check、switch checkを1つのtransactionとして行い、checkで失敗したらfull-meshを保ったままPort 10だけをforwarding停止して、Port 9の経路を残します。旧隔離構成用の`ce100s-port10.service`とは`Conflicts=`で排他にしています。
 
-### 実機で確認したこと
+### 実機での確認
 
 Port 10を有効化した後の状態は次のとおりです。`MII: up`は`/proc/net/bonding/bond0`の`MII Status`欄の値です。
 
@@ -1281,15 +1263,15 @@ switch経由のLANは再現できましたが、以下は未解決です。
 - PHY内蔵のcable診断VCT7（Marvell PHYのcable診断。pairごとの状態を返す）では結果`0x2222`で、4 pairすべてOPEN（結果fieldと`2 = OPEN`の定義: [`drivers/net/phy/marvell.c` L253–L272](https://github.com/torvalds/linux/blob/fc02acf6ac0ccde0c805c2daa9148683cdd01ba8/drivers/net/phy/marvell.c#L253-L272)）
 - WAN1/LAN8 bypass pairのrelay接点、magnetics、基板配線のどこが異常かは未確定
 
-PHYがreset・速度変更・MDI/MDI-Xのどれにも反応せず、cable testが全pair OPENを返す。ここまで来ると、残るのはRJ45からmagnetics、relay接点、基板配線までの物理経路です。Linuxのnetwork設定やswitchのforwardingでは直りません。
+PHYがreset・速度変更・MDI/MDI-Xのいずれにも反応せず、cable testも全pair OPENを返します。この状態では、残る原因はRJ45からmagnetics、relay接点、基板配線までの物理経路です。Linuxのnetwork設定やswitchのforwardingでは直りません。
 
 一方、現在の個体ではWAN1端子の信号がswitch port 8に入っているので、WAN1ジャックを論理的なport 8として使うことはできています。ただしこれはLAN8の修復ではなく、筐体のLED表示も実際の通信経路と一致しません。
 
-## 正常な`enp6s0`の情報を探しています
+## 情報募集: 正常なenp6s0
 
 `enp6s0`はI211 PHY自体には応答していて、power-downもisolateもされていません。ただしlink partnerの信号を受けておらず、この個体だけでは「正常時との差分」が取れませんでした。
 
-CE100S G2をお持ちで、WAN1端子がIntel I211の`enp6s0`として正常にlink upする方がいれば、設定とreadbackを比べさせてください。正常な個体の値が分かれば、CPLD/relayの初期値、元OS固有module、起動時設定のどこに差があるか絞れて、ソフトウェアで戻せる可能性が出てきます。
+CE100S G2をお持ちで、WAN1端子がIntel I211の`enp6s0`として正常にlink upする方がいれば、設定とreadbackを比較させてください。正常な個体の値が分かれば、CPLD/relayの初期値、元OS固有module、起動時設定のどこに差があるか絞れて、ソフトウェアで戻せる可能性があります。
 
 欲しいのは、WAN1に既知正常なケーブルと対向NICをつないで`enp6s0`がlink upしている状態での、以下の情報です。
 
