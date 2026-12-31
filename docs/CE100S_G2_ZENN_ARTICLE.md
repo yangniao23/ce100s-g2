@@ -766,9 +766,10 @@ WantedBy=multi-user.target
 
 `ConditionPathExists=/usr/bin/mdio`は、`mdio`コマンドがそのパスに無いとunitをエラーも出さずスキップする条件です。`/usr/local/bin/mdio`など別の場所に置いた場合は書き換えます。`Before=ce100s-dhcpd.service`は後述のDHCPを使う場合の順序指定で、unitが存在しなくても無害です。
 
-`config/modules-load.d/ce100s-mdio-netlink.conf` を `/etc/modules-load.d/` に置くと、`systemd-modules-load.service` が `mdio_netlink` を起動時にロードします。中身はモジュール名の1行です。
+`config/modules-load.d/ce100s-mdio-netlink.conf` を `/etc/modules-load.d/` に置くと、`systemd-modules-load.service` が `mdio_netlink` を起動時にロードします。中身は次のとおりです。
 
 ```text
+# Required before ce100s-switch-init.service accesses ixgbe-mdio-0000:07:00.0.
 mdio_netlink
 ```
 
@@ -1077,7 +1078,7 @@ br0
 
 `enp7s0f0`と`enp7s0f1`にはIP addressを設定せず、DHCP clientも起動しません。DHCP serverを使う場合は`br0`だけへbindします。
 
-`ce100s_dual_uplink_nm.sh`の`apply`は、既存の`br0-slave`（`enp7s0f0`用）と`enp7s0f1`のprofileが無い場合、`enp7s0f0`が`br0`に直接付いていない場合、`enp7s0f1`にmasterが付いている場合に拒否します。`br0`のprofileは前半の手順で作成済みの前提です。前半の`br0`節で`enp7s0f1`のprofileを作っていない場合は、IP addressなし・autoconnect無効で先に作っておくか、既存profile名を`CE100S_ORIGINAL_PORT10_PROFILE`（Port 9側は`CE100S_ORIGINAL_PORT9_PROFILE`）で指定してください。
+`ce100s_dual_uplink_nm.sh`の`apply`は、既存の`br0-slave`（`enp7s0f0`用）と`enp7s0f1`のprofileが無い場合、新しく作る`ce100s-bond0` / `ce100s-bond-f0` / `ce100s-bond-f1`が既にある場合、`enp7s0f0`が`br0`に直接付いていない場合、`enp7s0f1`にmasterが付いている場合に拒否します。`br0`のprofileは前半の手順で作成済みの前提です。前半の`br0`節で`enp7s0f1`のprofileを作っていない場合は、IP addressなし・autoconnect無効で先に作っておくか、既存profile名を`CE100S_ORIGINAL_PORT10_PROFILE`（Port 9側は`CE100S_ORIGINAL_PORT9_PROFILE`）で指定してください。
 
 ```sh
 sudo nmcli connection add type ethernet ifname enp7s0f1 con-name enp7s0f1 \
@@ -1102,7 +1103,7 @@ sudo install -o root -g root -m 0644 \
 sudo systemctl daemon-reload
 ```
 
-基本構成（前半の`br0 -> enp7s0f0`）と、`br0`・`br0-slave`・`enp7s0f1`のprofileができている状態から進めます。初回構築で使う`ce100s-dual-uplink-nm apply`は、`bond0`作成後に`enp7s0f0`と`enp7s0f1`の両slaveが10秒以内に`MII Status: up`になることを要求し、満たせないと自動でrollbackします。一方、後述の`port10-shared-bootstrap`は`bond0`が既に存在しないと書き込みを拒否します。そのため、Port 10がまだcold状態（2500BASE-Xでlink down）の個体で初回移行するときは、先に隔離mode経由でPort 10のL1だけを1000BASE-X 1G/fullに上げ、`port10-shared-prepare`で全11 portをfull-meshに戻しつつPort 10のforwardingだけを停止（`0x007c`）させておきます（既にPort 10のL1が1G/fullで、Port 10のforwardingだけ停止済みの状態なら不要です）。
+基本構成（前半の`br0 -> enp7s0f0`）と、`br0`・`br0-slave`・`enp7s0f1`のprofileができている状態から進めます。初回構築で使う`ce100s-dual-uplink-nm apply`は、`bond0`作成後に`enp7s0f0`と`enp7s0f1`の両slaveが10秒以内に`MII Status: up`になることを要求し、満たせないと自動でrollbackします。一方、後述の`port10-shared-bootstrap`は`bond0`が既に存在しないと書き込みを拒否します。そのため、Port 10がまだcold状態（2500BASE-Xでlink down）の個体で初回移行するときは、先に隔離mode経由でPort 10のL1だけを1000BASE-X 1G/fullに上げ、`port10-shared-prepare`で全11 portをfull-meshに戻しつつPort 10のforwardingだけを停止（`0x007c`）させておきます（既にPort 10のL1が1G/fullで、Port 10のforwardingだけ停止済みの状態なら不要です）。この一連の`port10-*`系modeは、前述のとおりPort 9が`0x0e09` / `0x20ce` / `0x007f`、Port 10と指定した外部portのPort Controlがstate以外`0x007c`であることをpreflightで検査するため、値が異なる個体では先にreadbackを確認します。
 
 ```sh
 sudo CE100S_PORT10_USER_PORT=4 CE100S_PORT10_ALLOW_ACTIVE_USER_PORT=1 \
@@ -1134,7 +1135,7 @@ sudo /usr/local/sbin/ce100s-dual-uplink-boot check
 
 `CE100S_PORT10_USER_PORT`は、Port 10と対になる外部switch portを0〜8から1つ明示する環境変数です。隔離modeでは「Port 10と組にして隔離する外部port」、shared bootstrap / checkでは「forwarding状態を事前確認する外部port」、後述の`port10-shared-restore`では「隔離layoutへ戻す対象の外部port」として使われ、未指定や範囲外だとスクリプトが拒否します。この個体では、ケーブルを差し替えた時点で外部linkが上がっていたのがswitch port 4だけだったため4を指定しました（`CE100S_PORT10_ALLOW_ACTIVE_USER_PORT=1`は、その外部portが既にlink up中でも一時的な隔離移行を許可する指定です）。実際に使う環境では、対向機器がつながっている外部port番号に合わせます。同梱の`systemd/ce100s-dual-uplink.service`にも`Environment=CE100S_PORT10_USER_PORT=4`が入っているため、別portを使う場合はunit側も合わせて変更します。
 
-`ce100s-dual-uplink-boot check`は、NetworkManager側の`br0 -> bond0 -> enp7s0f0/enp7s0f1`、`bond0`のmodeと`all_slaves_active=0`、両slaveのMII status、switch側の全11 port full-mesh / FID 0、Port 10の1G/fullとforwarding、Port 9の不変をread-onlyで確認します。確認できたら起動時serviceを有効化します。DHCPを使っていて前半の基本構成用`ce100s-dhcpd.service`を置いていた場合は、先に同梱のdual uplink連鎖用`systemd/ce100s-dhcpd.service`で置き換えて`daemon-reload`します（下の`install`と`daemon-reload`はその場合だけ実行します）。
+`ce100s-dual-uplink-boot check`は、NetworkManager側の`br0 -> bond0 -> enp7s0f0/enp7s0f1`、`bond0`のmodeと`all_slaves_active=0`、両slaveのMII status、switch側の全11 port full-mesh / FID 0、Port 10の1G/fullとforwarding、指定した外部portのforwarding、Port 9の不変をread-onlyで確認します。確認できたら起動時serviceを有効化します。DHCPを使っていて前半の基本構成用`ce100s-dhcpd.service`を置いていた場合は、先に同梱のdual uplink連鎖用`systemd/ce100s-dhcpd.service`で置き換えて`daemon-reload`します（下の`install`と`daemon-reload`はその場合だけ実行します）。
 
 ```sh
 sudo install -o root -g root -m 0644 \

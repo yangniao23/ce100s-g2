@@ -4,8 +4,9 @@ Trend Micro Cloud Edge CE100S G2 の内蔵 Marvell 88E6190 switch を、機種�
 DSA/PHY driver をロードせずに userspace から初期化し、外部 LAN ポートと Linux
 bridge 経由の通信を成立させるためのスクリプトと記事のセットです。
 
-このディレクトリは公開用の**下ごしらえ（ステージング）**であり、まだ
-git remote の追加や push はしていません。
+このリポジトリは公開済み（[yangniao23/ce100s-g2](https://github.com/yangniao23/ce100s-g2)）で、
+記事と実装を継続的にレビューして直していく前提です。変更はブランチを切って PR で出します
+（運用は [`REVIEW.md`](REVIEW.md) を参照）。
 
 ## 記事
 
